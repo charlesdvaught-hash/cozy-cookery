@@ -1,241 +1,1086 @@
-import Phaser from 'phaser';
+// Cozy Cookery 3D — a modern mobile-style cooking game built with Three.js.
+import * as THREE from 'three';
+import { buildKitchen, createChef, createCustomer, createFood, createDish, Particles, STATION_X, CUSTOMER_PALETTES } from './world.js';
+import { INGREDIENTS, INGREDIENT_ORDER, RECIPES, findRecipe, dayConfig } from './recipes.js';
+import { sfx, initAudio, setMuted, isMuted } from './audio.js';
 import './style.css';
 
-const $ = (s) => document.querySelector(s);
-const state = {
-  stage: 'chop', chopCuts: new Set(), chopScores: [], stroke: [], pointerDown: false,
-  stirTurns: 0, stirPoints: [], stirLastAngle: null, stirLastTime: 0, stirDirection: 0, stirRadialTotal: 0, stirRadialCount: 0, stirSpeedTotal: 0, stirSpeedCount: 0, stirScore: 0,
-  stoveOn: false, heat: 0, cooking: false, cooked: false, cookScore: 0, served: false, sound: true,
-};
-const guides = [205, 239, 273, 307];
-const STAGE_COPY = {
-  chop: { kicker:'PREP · CARROT', title:'Make even little coins', instruction:'Swipe across each guide. Aim for the sample size.', hint:'Drag through the dotted guides to slice the carrot.', tip:'The sample on the board is your guide. A bit of variation is perfectly delicious.', quality:'CUT EVENNESS' },
-  stir: { kicker:'MIX · HERB BUTTER', title:'Bring it together gently', instruction:'Trace the ring in a smooth, steady circle.', hint:'Drag around the bowl. A relaxed, even pace is just right.', tip:'A slow, steady stir brings the butter and thyme together. No need to rush.', quality:'STIR RHYTHM' },
-  cook: { kicker:'STOVE · SKILLET TOAST', title:'Watch for golden edges', instruction:'Turn on the burner, then lift the pan when the toast looks ready.', hint:'Watch the toast change from pale to golden, then lift the pan.', tip:'Listen for the gentle sizzle and watch the color. The pan can wait for you.', quality:'TOAST COLOR' },
-  serve: { kicker:'THE PASS · READY', title:'A little something lovely', instruction:'Set your skillet toast in the window when it feels just right.', hint:'The pass is ready for your first discovery.', tip:'The best part of the kitchen is sharing what you made.', quality:'KITCHEN CARE' },
+/* ---------------- renderer / scene / camera ---------------- */
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xf6e3c8);
+
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 60);
+const CAM_BASE = new THREE.Vector3(0, 8.6, 11.4);
+const CAM_LOOK = new THREE.Vector3(0, 0.3, -1.2);
+camera.position.copy(CAM_BASE);
+
+scene.add(new THREE.HemisphereLight(0xfff1dc, 0x9a7a55, 0.95));
+const sun = new THREE.DirectionalLight(0xffe2b0, 2.4);
+sun.position.set(7, 11, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -11;
+sun.shadow.camera.right = 11;
+sun.shadow.camera.top = 11;
+sun.shadow.camera.bottom = -11;
+sun.shadow.camera.near = 2;
+sun.shadow.camera.far = 30;
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.02;
+scene.add(sun);
+
+function frameCamera() {
+  const a = innerWidth / innerHeight;
+  camera.fov = a >= 1 ? 42 : Math.min(68, 42 / Math.pow(a, 0.55));
+  const back = a >= 1 ? 1 : 1 / Math.pow(a, 0.3);
+  CAM_BASE.set(0, a >= 1 ? 8.6 : 9.4, 11.4 * back);
+  camera.aspect = a;
+  camera.updateProjectionMatrix();
+}
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  frameCamera();
+}
+addEventListener('resize', resize);
+resize();
+
+/* ---------------- world ---------------- */
+
+const kitchen = buildKitchen(scene);
+const chefRig = createChef();
+scene.add(chefRig.group);
+const particles = new Particles(scene);
+
+/* ---------------- UI refs ---------------- */
+
+const $ = id => document.getElementById(id);
+const hudEl = $('hud');
+const coinsEl = $('coins');
+const dayEl = $('day');
+const timerFill = $('timer-fill');
+const timerText = $('timer-text');
+const heartsEl = $('hearts');
+const ticketsEl = $('tickets');
+const comboEl = $('combo');
+const comboX = $('combo-x');
+const comboFill = $('combo-fill');
+const hintEl = $('hint');
+const ingBarEl = $('ingredient-bar');
+const barsEl = $('bars');
+const floatersEl = $('floaters');
+const toastEl = $('toast');
+
+/* ---------------- game state ---------------- */
+
+let best = { day: 0, coins: 0 };
+try { best = JSON.parse(localStorage.getItem('cozy3d_best') || '{"day":0,"coins":0}'); } catch (e) { /* ignore */ }
+
+const G = {
+  screen: 'start',
+  paused: false,
+  day: 1,
+  coins: 0,
+  dayCoins: 0,
+  hearts: 3,
+  timeLeft: 0,
+  duration: 0,
+  goal: 0,
+  spawnInterval: 8,
+  spawnTimer: 0,
+  patience: 50,
+  customers: [],
+  plate: [],
+  plateDish: null,
+  board: null,
+  burners: [null, null],
+  combo: 0,
+  comboTimer: 0,
 };
 
-class KitchenScene extends Phaser.Scene {
-  constructor(){super('Kitchen');}
-  create(){
-    this.g = this.add.graphics();
-    this.strokeG = this.add.graphics();
-    this.texts = {};
-    this.createText();
-    this.input.on('pointerdown', p=>this.down(p));
-    this.input.on('pointermove', p=>this.move(p));
-    this.input.on('pointerup', p=>this.up(p));
-    this.input.on('pointerupoutside', p=>this.up(p));
-    this.events.on('update', (t,dt)=>this.tick(dt));
-    this.drawAll();
+const reservations = { board: false, burners: new Set(), plate: 0 };
+
+/* ---------------- chef controller ---------------- */
+
+const chef = {
+  x: 0, z: -3.2, yaw: 0, targetYaw: 0,
+  queue: [], current: null, actionT: 0,
+  walking: false, hold: null,
+  group: chefRig.group, armL: chefRig.armL, armR: chefRig.armR, knife: chefRig.knife,
+};
+chef.group.position.set(chef.x, 0, chef.z);
+
+function enqueue(task) {
+  if (chef.queue.length > 10) {
+    toast('Too many things queued! 🫣');
+    return false;
   }
-  createText(){
-    const style={fontFamily:'Arial, sans-serif',fontSize:'13px',color:'#59634e',fontStyle:'bold'};
-    this.texts.chopNote=this.add.text(595,202,'SAMPLE SIZE',{...style,fontSize:'10px',color:'#81785e'});
-    this.texts.stoveNote=this.add.text(270,320,'TURN KNOB',{...style,fontSize:'10px',color:'#f0e7d5'});
-    this.texts.cookNote=this.add.text(645,170,'LOOK + LISTEN',{...style,fontSize:'8px',color:'#857558'}).setOrigin(.5);
-    this.texts.stirPct=this.add.text(450,366,'0% stirred',{...style,fontSize:'10px',color:'#657455'}).setOrigin(.5);
-    this.texts.cookStatus=this.add.text(455,315,'STOVE OFF',{...style,fontSize:'10px',color:'#fff8e9'}).setOrigin(.5);
+  chef.queue.push(task);
+  return true;
+}
+
+function chefUpdate(dt, tNow) {
+  const c = chef;
+  if (!c.current) {
+    c.current = c.queue.shift() || null;
+    if (c.current) c.actionT = 0;
   }
-  down(p){
-    const x=p.x,y=p.y; state.pointerDown=true;
-    if(state.stage==='chop') state.stroke=[{x,y}];
-    if(state.stage==='stir'){
-      const dx=x-450,dy=y-245, r=Math.hypot(dx,dy);
-      if(r>42&&r<155){state.stirLastAngle=Math.atan2(dy,dx);state.stirLastTime=this.time.now;state.stirDirection=0;state.stirPoints.push({x,y});}
-      else state.pointerDown=false;
-    }
-    if(state.stage==='cook'){
-      if(!state.stoveOn && x>245&&x<370&&y>300&&y<390){state.stoveOn=true;state.cooking=true;this.notify('The burner is warming up.');}
-      else if(state.stoveOn && x>310&&x<610&&y>145&&y<350){this.liftPan();}
-    }
-    this.drawAll();
-  }
-  move(p){
-    if(!state.pointerDown) return;
-    if(state.stage==='chop') state.stroke.push({x:p.x,y:p.y});
-    if(state.stage==='stir'){
-      const x=p.x,y=p.y, dx=x-450,dy=y-245,r=Math.hypot(dx,dy), a=Math.atan2(dy,dx), now=this.time.now;
-      if(state.stirLastAngle!==null){
-        let da=a-state.stirLastAngle;
-        if(da>Math.PI)da-=Math.PI*2;if(da< -Math.PI)da+=Math.PI*2;
-        if(Math.abs(da)<1.6){
-          if(!state.stirDirection&&Math.abs(da)>.025)state.stirDirection=Math.sign(da);
-          if(state.stirDirection && Math.sign(da)===state.stirDirection){const prev=state.stirTurns;state.stirTurns+=Math.abs(da)/(Math.PI*2);if(Math.round(prev*50)!==Math.round(state.stirTurns*50))updateUI();}
-          else if(state.stirDirection && Math.abs(da)>.04) state.stirDirection=Math.sign(da);
-          const dt=Math.max(12,now-state.stirLastTime); const speed=Math.abs(da)/(dt/1000);
-          if(Math.abs(da)>.02){state.stirRadialTotal+=Math.abs(r-78);state.stirRadialCount++;state.stirSpeedTotal+=speed;state.stirSpeedCount++;}
-        }
+  const task = c.current;
+  c.walking = false;
+  let animating = false;
+
+  if (task) {
+    const tx = task.x;
+    const tz = task.z ?? c.z;
+    const dx = tx - c.x;
+    const dz = tz - c.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 0.07) {
+      const step = Math.min(dist, 4.4 * dt);
+      c.x += (dx / dist) * step;
+      c.z += (dz / dist) * step;
+      c.walking = true;
+      c.targetYaw = Math.atan2(dx, dz);
+    } else {
+      if (task.faceYaw !== undefined) c.targetYaw = task.faceYaw;
+      c.actionT += dt;
+      if (task.anim) { task.anim(c.actionT, c); animating = true; }
+      if (c.actionT >= (task.dur ?? 0.3)) {
+        const cb = task.onArrive;
+        c.current = null;
+        if (cb) cb();
       }
-      state.stirLastAngle=a;state.stirLastTime=now;state.stirPoints.push({x,y}); if(state.stirPoints.length>360)state.stirPoints.shift();
     }
-    this.drawAll();
   }
-  up(p){
-    if(!state.pointerDown)return;
-    if(state.stage==='chop'&&state.stroke.length>1)this.evaluateChop();
-    state.pointerDown=false;state.stirLastAngle=null;updateUI();this.drawAll();
+
+  // smooth turning
+  let dy = c.targetYaw - c.yaw;
+  while (dy > Math.PI) dy -= Math.PI * 2;
+  while (dy < -Math.PI) dy += Math.PI * 2;
+  c.yaw += dy * Math.min(1, dt * 10);
+  c.group.rotation.y = c.yaw;
+
+  // bob + arms
+  const bob = c.walking ? Math.abs(Math.sin(tNow * 11)) * 0.07 : Math.sin(tNow * 2.2) * 0.02;
+  c.group.position.set(c.x, bob, c.z);
+  if (animating) {
+    // task anim drives the arms
+  } else if (c.walking) {
+    const sw = Math.sin(tNow * 11) * 0.5;
+    c.armL.rotation.x = sw;
+    c.armR.rotation.x = -sw;
+  } else if (c.hold) {
+    c.armL.rotation.x = -1.15;
+    c.armR.rotation.x = -1.15;
+  } else {
+    c.armL.rotation.x *= 0.9;
+    c.armR.rotation.x *= 0.9;
   }
-  evaluateChop(){
-    const pts=state.stroke, a=pts[0], b=pts[pts.length-1];
-    const dx=b.x-a.x,dy=b.y-a.y, mid=(a.y+b.y)/2;
-    const crossed=Math.abs(dx)>65 && Math.abs(dy)<Math.abs(dx)*.48 && Math.min(a.x,b.x)<440 && Math.max(a.x,b.x)>390;
-    const candidates=guides.map((y,i)=>({i,d:Math.abs(mid-y)})).filter(c=>!state.chopCuts.has(c.i)).sort((m,n)=>m.d-n.d);
-    if(crossed&&candidates.length&&candidates[0].d<22){
-      const i=candidates[0].i;state.chopCuts.add(i);
-      const angle=Math.atan2(Math.abs(dy),Math.abs(dx)); const alignment=Math.max(0,1-angle/.5);
-      const centered=Math.max(0,1-candidates[0].d/25);const score=Math.round(65+35*(alignment*.55+centered*.45));
-      state.chopScores.push(score);this.notify(score>92?'Lovely, even slice.':'Nice cut — just the right size.');
-      if(state.chopCuts.size===4){this.notify('Carrot prep is all set!');}
-    } else if(pts.length>2){this.notify('Try a steady swipe across one of the dotted guides.');}
-    state.stroke=[];updateUI();
-  }
-  tick(dt){
-    // Only the cook stage animates continuously (flame flicker, heat ramp);
-    // every other stage redraws on input events instead of every frame.
-    if(state.stage==='cook'&&state.cooking&&!state.cooked){state.heat+=dt/1000; if(state.heat>12)state.heat=12; updateUI();this.drawAll();}
-  }
-  liftPan(){
-    if(!state.stoveOn)return;
-    state.cooking=false;state.cooked=true;
-    const h=state.heat;state.cookScore=Math.round(h<3.5?68+(h/3.5)*27:h<8.5?98-(h-3.5)*3.2:82-Math.min(22,(h-8.5)*4));state.cookScore=Math.max(55,Math.min(100,state.cookScore));
-    state.stage='serve';this.notify(h<2.2?'A little lightly toasted — still delicious.':h<7?'Perfect golden edges.': 'Extra toasty, full of character.');updateUI();
-  }
-  notify(msg){showToast(msg);}
-  drawAll(){
-    const g=this.g;g.clear();this.drawKitchen(g);this.drawStage(g);this.drawStrokes();
-  }
-  drawKitchen(g){
-    // warm, softly dimensional kitchen backdrop
-    g.fillGradientStyle(0xe9e2d0,0xe9e2d0,0xd6cbb4,0xd6cbb4,1);g.fillRect(0,0,900,440);
-    g.fillStyle(0xe3dcc9,1);g.fillRect(0,0,900,126);
-    g.lineStyle(1,0xcfc4ae,.8);for(let x=0;x<900;x+=74){g.lineBetween(x,0,x,127);g.lineBetween(0,64,900,64)}
-    // shelf and jars
-    g.fillStyle(0x8b795d,1);g.fillRoundedRect(80,52,742,10,4);g.fillStyle(0x998568,1);g.fillRoundedRect(76,60,750,5,2);
-    [[172,30,0xe1d3b5],[255,34,0xd5c5a5],[662,25,0xe5d7bd],[733,33,0xc8d4b3]].forEach(([x,h,c])=>{g.fillStyle(0x756c56,.18);g.fillEllipse(x+14,56,40,7);g.fillStyle(c,1);g.fillRoundedRect(x,56-h,28,h,6);g.fillStyle(0xb9a988,1);g.fillRoundedRect(x+4,56-h-5,20,7,2);g.fillStyle(0x80906b,.7);g.fillRect(x+3,52-h,22,2)});
-    // counter top and edge
-    g.fillStyle(0xb79e78,1);g.fillRect(0,126,900,314);g.fillStyle(0xc6b18d,1);g.fillRect(0,126,900,15);
-    g.fillStyle(0xb29a75,.35);for(let x=20;x<900;x+=88){g.fillEllipse(x,154,2,2);g.fillEllipse(x+33,330,2,2)}
-    g.lineStyle(2,0xa78d68,.42);g.lineBetween(0,142,900,142);g.lineBetween(0,424,900,424);
-    // warm side window glow
-    g.fillStyle(0xffedc9,.28);g.fillRoundedRect(45,146,115,92,12);g.lineStyle(3,0xe7d5ae,.65);g.strokeRoundedRect(45,146,115,92,12);g.lineBetween(102,147,102,237);g.lineBetween(46,194,159,194);
-    // folded towel
-    g.fillStyle(0x667a5d,.24);g.fillRoundedRect(705,319,120,58,12);g.fillStyle(0xece3ce,1);g.fillRoundedRect(696,309,120,58,12);g.lineStyle(2,0xc7baa0,1);g.lineBetween(711,323,799,323);g.lineBetween(711,334,780,334);
-    // little herb pot
-    g.fillStyle(0x95785d,1);g.fillRoundedRect(792,165,48,43,7);g.fillStyle(0xb18c6a,1);g.fillRoundedRect(788,160,56,10,4);g.fillStyle(0x758f68,1);[[803,152],[816,144],[827,151],[810,139],[832,140]].forEach(([x,y],i)=>{g.fillEllipse(x,y,16,25);});g.lineStyle(2,0x526d4d,1);g.lineBetween(816,169,816,135);
-  }
-  drawStage(g){
-    const s=state.stage;
-    if(s==='chop')this.drawChop(g); if(s==='stir')this.drawStir(g);if(s==='cook'||s==='serve')this.drawCook(g);
-  }
-  drawChop(g){
-    // board shadow + board
-    this.round(g,218,148,470,245,23,0x6d5638,.18);this.round(g,210,139,470,245,23,0xd7c29a,1);this.round(g,219,148,452,226,19,0xe6d3aa,1);g.lineStyle(2,0xc9ae7e,.8);g.strokeRoundedRect(219,148,452,226,19);
-    g.fillStyle(0xc6a77a,.18);g.fillRoundedRect(237,164,416,7,4);
-    // carrot body and leafy top
-    g.fillStyle(0xb36c43,.18);g.fillEllipse(418,254,60,190);g.fillStyle(0xd8824e,1);g.fillEllipse(410,247,56,186);g.fillStyle(0xebaa70,.7);g.fillEllipse(401,239,15,143);g.fillStyle(0xc46e47,1);g.fillTriangle(382,322,438,322,410,344);
-    g.lineStyle(2,0x779060,1);g.lineBetween(410,163,402,145);g.lineBetween(410,163,419,143);g.lineBetween(410,162,426,151);g.fillStyle(0x7d9667,1);g.fillEllipse(400,146,11,18);g.fillEllipse(418,144,11,18);g.fillEllipse(428,151,11,15);
-    // slice guide dashes, drawn across carrot
-    guides.forEach((y,i)=>{const done=state.chopCuts.has(i);g.lineStyle(done?4:2,done?0x708a5e:0xede2c7,done?1:.95);if(!done){for(let x=354;x<467;x+=13)g.lineBetween(x,y,Math.min(x+7,467),y)}else{g.lineBetween(350,y,470,y)} });
-    // completed coins appear on right
-    [...state.chopCuts].forEach((idx,n)=>{const x=526+(n%2)*57,y=230+Math.floor(n/2)*57;g.fillStyle(0x8f5a38,.2);g.fillEllipse(x+2,y+4,47,47);g.fillStyle(0xd9824f,1);g.fillEllipse(x,y,45,45);g.fillStyle(0xf0b17a,1);g.fillEllipse(x,y,32,32);g.fillStyle(0xd98150,1);g.fillCircle(x,y,7);for(let k=0;k<5;k++){const a=k*1.26;g.fillStyle(0xf5d5a7,.9);g.fillCircle(x+Math.cos(a)*10,y+Math.sin(a)*10,2.4)}});
-    g.fillStyle(0x6c6049,1);g.fillRoundedRect(570,184,82,31,10);g.fillStyle(0xfff9e9,1);g.fillRoundedRect(572,185,78,28,9);g.fillStyle(0x7d765e,1);this.texts.chopNote.setText('SAMPLE SIZE');
-    // sample coin
-    g.fillStyle(0xd9824f,1);g.fillEllipse(611,240,36,36);g.fillStyle(0xf0b17a,1);g.fillEllipse(611,240,26,26);g.fillStyle(0xd98150,1);g.fillCircle(611,240,5);g.lineStyle(1,0x9f8a66,.75);g.lineBetween(611,259,611,276);
-    const count=state.chopCuts.size;g.fillStyle(0x6d8060,1);g.fillRoundedRect(328,354,164,7,4);g.fillStyle(0xe3d9c5,1);g.fillRoundedRect(328,354,164,7,4);g.fillStyle(0x77906b,1);g.fillRoundedRect(328,354,164*count/4,7,4);
-    // A small paring knife rests beside the board; a soft dot follows the finger.
-    g.fillStyle(0x826e53,1);g.fillRoundedRect(610,293,12,49,5);g.fillStyle(0xd9ddd7,1);g.fillTriangle(606,295,626,295,616,266);
-    if(state.stroke.length>0){const p=state.stroke[state.stroke.length-1];g.fillStyle(0xf4ead5,.85);g.fillCircle(p.x,p.y,9)}
-  }
-  drawStir(g){
-    // wooden surface and bowl shadow
-    this.round(g,269,143,362,260,28,0x6d5638,.18);this.round(g,260,135,380,260,28,0xe0d0ad,1);this.round(g,270,145,360,240,23,0xe8d9bc,1);
-    // bowl silhouette
-    g.fillStyle(0x7c6748,.24);g.fillEllipse(452,285,254,198);g.fillStyle(0x8f7250,1);g.fillEllipse(450,272,250,200);g.fillStyle(0xc9a77b,1);g.fillEllipse(450,260,230,180);g.fillStyle(0xefe3ca,1);g.fillEllipse(450,251,205,156);
-    // herb butter mixture
-    g.fillStyle(0xc9b77b,1);g.fillEllipse(450,251,175,128);g.fillStyle(0xd5c48a,.65);g.fillEllipse(425,240,52,30);g.fillEllipse(475,260,45,22);
-    for(let i=0;i<18;i++){let a=i*2.4,r=18+(i%4)*16;g.fillStyle(i%2?0x73845b:0x8d9861,.88);g.fillEllipse(450+Math.cos(a)*r,251+Math.sin(a)*r*.68,5,3)}
-    // guide ring
-    g.lineStyle(2,0x83936d,.8);g.setAlpha(.75);g.strokeCircle(450,250,80);g.setAlpha(1);
-    for(let i=0;i<28;i++){const a=i*Math.PI*2/28;g.fillStyle(0x82916b,.55);g.fillCircle(450+Math.cos(a)*80,250+Math.sin(a)*80,1.8)}
-    // progress arc by pointer points
-    if(state.stirPoints.length>1){g.lineStyle(4,0x71865f,.8);for(let i=1;i<state.stirPoints.length;i++)g.lineBetween(state.stirPoints[i-1].x,state.stirPoints[i-1].y,state.stirPoints[i].x,state.stirPoints[i].y)}
-    // spoon
-    let pos=state.stirPoints[state.stirPoints.length-1]||{x:450,y:170};g.lineStyle(7,0x98744d,1);g.lineBetween(pos.x,pos.y,pos.x+38,pos.y+43);g.fillStyle(0x98744d,1);g.fillEllipse(pos.x,pos.y,17,27);
-    g.fillStyle(0xfff9eb,1);g.fillRoundedRect(363,352,174,28,12);this.texts.stirPct.setText(`${Math.min(100,Math.round(state.stirTurns/2*100))}% stirred`);
-  }
-  drawCook(g){
-    // stove body
-    this.round(g,270,140,365,252,25,0x6d5638,.2);this.round(g,260,132,380,250,24,0x6b6b5d,1);this.round(g,273,143,354,228,18,0x7c7967,1);
-    // burner rings
-    g.lineStyle(5,0x484c43,.85);g.strokeCircle(455,250,105);g.lineStyle(2,0xa9a28c,.9);g.strokeCircle(455,250,88);g.lineStyle(2,0x4e5047,.75);g.strokeCircle(455,250,68);
-    // pan shadow + cast
-    g.fillStyle(0x33382f,.25);g.fillEllipse(470,255,235,150);g.fillStyle(0x474c43,1);g.fillEllipse(450,237,223,151);g.fillStyle(0x72786b,1);g.fillEllipse(450,229,205,139);g.fillStyle(0x949582,1);g.fillEllipse(450,215,187,117);
-    // handle
-    g.fillStyle(0x52574e,1);g.fillRoundedRect(540,205,119,22,10);g.fillStyle(0x757a6e,1);g.fillRoundedRect(546,208,112,14,7);g.fillStyle(0xb9b39b,1);g.fillCircle(560,215,4);
-    // toast ingredients evolve
-    const h=state.heat, cooked=state.cooked;
-    const toastColor=(!state.stoveOn&&!cooked)?0xe5cf9f:h<2?0xe7d3a5:h<3.5?0xd7b47a:h<7?0xc99050:0x9c653d;
-    g.fillStyle(cooked?toastColor:toastColor,1);g.fillRoundedRect(393,177,105,71,20);g.fillStyle(h>2.5||cooked?0xe4c185:0xf0dfb4,.9);g.fillRoundedRect(400,183,91,58,16);
-    // mushroom + carrot coins in pan
-    [[418,207,12],[448,197,10],[473,216,11],[430,229,9],[466,232,8]].forEach(([x,y,r],i)=>{g.fillStyle(i%2?0x8a9770:0x74815e,1);g.fillEllipse(x,y,r*1.4,r);g.fillStyle(0xb8a478,.85);g.fillEllipse(x,y-2,r,5)});
-    [[407,215],[460,205],[444,227]].forEach(([x,y])=>{g.fillStyle(h>2.5?0xd99454:0xdd935a,1);g.fillEllipse(x,y,14,13);g.fillStyle(h>2.5?0xf0b66f:0xf2bd82,1);g.fillCircle(x,y,4)});
-    // steam curls
-    if(h>1.6||cooked){g.lineStyle(3,0xfff7e3,.55);for(let k=0;k<3;k++){let x=415+k*28;g.beginPath();g.moveTo(x,174);g.lineTo(x-4,162);g.lineTo(x+3,151);g.strokePath()}}
-    // flames animate in a gentle pulse; shown below pan only once burner on
-    if(state.stoveOn&&!state.cooked){let wobble=Math.sin(this.time.now/150)*3;for(let i=0;i<7;i++){let x=382+i*22;let ht=19+Math.sin(this.time.now/180+i)*6;g.fillStyle(i%2?0xf4a34f:0xf4c56a,.88);g.fillTriangle(x-8,290,x+8,290,x+wobble,267-ht);g.fillStyle(0xffe4a0,.78);g.fillTriangle(x-4,287,x+4,287,x+wobble,274-ht*.55)}}
-    // knob
-    g.fillStyle(0x4f5148,1);g.fillCircle(315,345,30);g.fillStyle(0xddd5bd,1);g.fillCircle(315,345,21);g.fillStyle(state.stoveOn?0xe4a55f:0x869081,1);g.fillCircle(315,345,13);g.lineStyle(3,0x4f5148,1);g.lineBetween(315,345,315,state.stoveOn?331:335);
-    // status chips
-    const status=state.cooked?'PAN LIFTED':state.stoveOn?(h<2?'WARMING':h<3.5?'SIZZLING':h<7?'GOLDEN':'EXTRA TOASTY'):'STOVE OFF';
-    g.fillStyle(state.cooked?0x6e8562:state.stoveOn?0x8a704c:0x666a5e,1);g.fillRoundedRect(372,302,166,27,13);this.texts.cookStatus.setText(status);
-    g.fillStyle(0xfff5e2,1);g.fillRoundedRect(600,154,91,31,10);
-  }
-  round(g,x,y,w,h,r,c,a=1){g.fillStyle(c,a);g.fillRoundedRect(x,y,w,h,r)}
-  drawStrokes(){
-    this.strokeG.clear();
-    if(state.stroke.length>1){this.strokeG.lineStyle(5,0xfff6df,.9);for(let i=1;i<state.stroke.length;i++)this.strokeG.lineBetween(state.stroke[i-1].x,state.stroke[i-1].y,state.stroke[i].x,state.stroke[i].y);}
+  c.knife.visible = !!(task && task.kind === 'chop' && !c.walking);
+}
+
+/* ---------------- fly-to tweens ---------------- */
+
+const tweens = [];
+function flyTo(obj, to, dur = 0.45, onDone) {
+  scene.attach(obj);
+  tweens.push({ obj, from: obj.position.clone(), to: to.clone(), t: 0, dur, onDone });
+}
+function updateTweens(dt) {
+  for (let i = tweens.length - 1; i >= 0; i--) {
+    const tw = tweens[i];
+    tw.t += dt;
+    const k = Math.min(1, tw.t / tw.dur);
+    tw.obj.position.lerpVectors(tw.from, tw.to, k);
+    tw.obj.position.y += Math.sin(k * Math.PI) * 0.45;
+    if (k >= 1) {
+      tweens.splice(i, 1);
+      if (tw.onDone) tw.onDone();
+    }
   }
 }
 
-const game=new Phaser.Game({type:Phaser.CANVAS,parent:'game',width:900,height:440,backgroundColor:'#d8d0bb',transparent:false,antialias:true,scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:[KitchenScene],render:{roundPixels:false},input:{activePointers:1}});
+/* ---------------- plate ---------------- */
 
-function updateUI(){
-  const c=STAGE_COPY[state.stage];$('#taskKicker').textContent=c.kicker;$('#taskTitle').textContent=c.title;$('#taskInstruction').textContent=c.instruction;$('#canvasHint').textContent=c.hint;$('#qualityLabel').textContent=c.quality;$('#tipText').textContent=c.tip;
-  document.querySelectorAll('.step').forEach(el=>{const n=el.dataset.step;el.classList.toggle('active',n===state.stage);el.classList.toggle('done',isDone(n));});
-  const q=state.stage==='chop'?(state.chopScores.length?Math.round(state.chopScores.reduce((a,b)=>a+b,0)/state.chopScores.length):0):state.stage==='stir'?Math.min(100,Math.round(state.stirTurns/2*100)):state.stage==='cook'?Math.round(Math.min(1,state.heat/7)*100):state.cookScore||Math.round(state.chopScores.reduce((a,b)=>a+b,0)/Math.max(1,state.chopScores.length));
-  $('#qualityFill').style.width=`${q}%`;
-  const btn=$('#actionBtn');btn.disabled=!canAdvance();
-  btn.innerHTML=state.stage==='chop'?`Ready to stir <span>→</span>`:state.stage==='stir'?`To the stove <span>→</span>`:state.stage==='cook'?(state.stoveOn?(state.heat>=3.1?'Lift the pan <span>→</span>':'Cooking gently…'):'Turn on stove <span>→</span>'):`Set in the window <span>→</span>`;
-  $('#tipTitle').textContent=state.stage==='cook'?'Watch the color, not a clock.':state.stage==='chop'?'A little kitchen note':state.stage==='stir'?'A little kitchen note':'A little kitchen note';
+function refreshPlate() {
+  const stack = kitchen.plateStack;
+  while (stack.children.length) stack.remove(stack.children[0]);
+  if (G.plateDish) {
+    stack.add(createDish(G.plateDish));
+    return;
+  }
+  G.plate.forEach((id, i) => {
+    const f = createFood(id);
+    const def = INGREDIENTS[id];
+    f.setState(def.prep === 'chop' ? 'chopped' : def.prep === 'cook' ? 'cooked' : 'raw');
+    f.position.set((Math.random() - 0.5) * 0.08, 0.05 + i * 0.05, (Math.random() - 0.5) * 0.08);
+    f.rotation.y = Math.random() * Math.PI;
+    stack.add(f);
+  });
 }
-function isDone(n){return n==='chop'?state.chopCuts.size===4:n==='stir'?state.stirTurns>=1.85:n==='cook'?state.cooked:n==='serve'?state.served:false}
-function canAdvance(){return state.stage==='chop'?state.chopCuts.size>=4:state.stage==='stir'?state.stirTurns>=1.85:state.stage==='cook'?(!state.stoveOn||state.heat>=3.1):state.stage==='serve'}
-function advance(){
-  if(!canAdvance()){if(state.stage==='cook'&&!state.stoveOn){state.stoveOn=true;state.cooking=true;showToast('The burner is on. Watch for golden edges.');}return}
-  if(state.stage==='chop'){state.stage='stir';state.stirTurns=0;state.stirPoints=[];state.stirRadialTotal=0;state.stirRadialCount=0;state.stirSpeedTotal=0;state.stirSpeedCount=0;}
-  else if(state.stage==='stir'){const avgSpeed=state.stirSpeedCount?state.stirSpeedTotal/state.stirSpeedCount:2.2;const avgRadius=state.stirRadialCount?state.stirRadialTotal/state.stirRadialCount:0;const pace=Math.max(45,100-Math.abs(avgSpeed-2.2)*20);const path=Math.max(50,100-avgRadius*.65);state.stirScore=Math.round(pace*.55+path*.45);showToast(state.stirScore>=76?'A lovely, steady stir.':'A little uneven, but beautifully mixed.');state.stage='cook';}
-  else if(state.stage==='cook'){window.liftPan?.();return}
-  else if(state.stage==='serve'){$('#bellOverlay').classList.add('open');$('#bellOverlay').setAttribute('aria-hidden','false');return}
-  updateUI();game.scene.getScene('Kitchen').drawAll();
+
+function addToPlate(id) {
+  G.plate.push(id);
+  const r = findRecipe(G.plate);
+  if (r) {
+    G.plateDish = r.id;
+    refreshPlate();
+    particles.sparkles(kitchen.platePos.clone().add(new THREE.Vector3(0, 0.5, 0)));
+    sfx.ding();
+    toast(`${r.emoji} ${r.name} ready! Serve it! 🛎`);
+  } else {
+    refreshPlate();
+    sfx.pop();
+  }
 }
-$('#actionBtn').addEventListener('click',advance);
-document.querySelectorAll('.step').forEach(el=>el.addEventListener('click',()=>{const n=el.dataset.step;if(isDone(n)){state.stage=n;updateUI();game.scene.getScene('Kitchen').drawAll()}}));
-// Expose pan pickup called by the Phaser scene and the button.
-window.liftPan=()=>{game.scene.getScene('Kitchen').liftPan()};
-function showToast(text){const t=$('#toast');t.textContent=text;t.classList.add('show');clearTimeout(showToast.timer);showToast.timer=setTimeout(()=>t.classList.remove('show'),1850)}
-$('#soundToggle').addEventListener('click',()=>{state.sound=!state.sound;$('#soundToggle span').textContent=state.sound?'Sound on':'Sound off';$('#soundToggle').classList.toggle('muted',!state.sound)});
-$('#bellButton').addEventListener('click',()=>{
-  $('#bellButton').style.display='none';$('#servedNote').classList.add('visible');$('#againButton').hidden=false;state.served=true;$('#stepper .step[data-step="serve"]').classList.add('done');
-  $('#bellPulse').classList.remove('ring');void $('#bellPulse').offsetWidth;$('#bellPulse').classList.add('ring');
-  if(state.sound){try{const ctx=new (window.AudioContext||window.webkitAudioContext)();if(ctx.state==='suspended')ctx.resume();const o=ctx.createOscillator(),gain=ctx.createGain();o.type='sine';o.frequency.setValueAtTime(880,ctx.currentTime);o.frequency.exponentialRampToValueAtTime(1320,ctx.currentTime+.12);gain.gain.setValueAtTime(.13,ctx.currentTime);gain.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.55);o.connect(gain);gain.connect(ctx.destination);o.start();o.stop(ctx.currentTime+.56)}catch{}}
+
+/* ---------------- tasks ---------------- */
+
+function freeBurnerIndex() {
+  for (let i = 0; i < 2; i++) {
+    if (!G.burners[i] && !reservations.burners.has(i)) return i;
+  }
+  return -1;
+}
+
+function potentialPlateCount() {
+  return G.plate.length + reservations.plate + (G.board ? 1 : 0) + G.burners.filter(Boolean).length;
+}
+
+function taskFetch(id) {
+  const def = INGREDIENTS[id];
+  if (def.prep === 'chop' && (G.board || reservations.board)) { toast('Cutting board is busy! 🔪'); shakeBtn(id); return; }
+  if (def.prep === 'cook' && freeBurnerIndex() < 0) { toast('Stove is full! 🔥'); shakeBtn(id); return; }
+  if (def.prep === 'none' && potentialPlateCount() >= 4) { toast('Plate is full — clear it first! 🗑'); shakeBtn(id); return; }
+
+  enqueue({
+    kind: 'fetch', x: STATION_X.fridge, z: -3.2, faceYaw: Math.PI, dur: 0.35,
+    anim: t => { chef.armR.rotation.x = -1.4 * Math.min(1, t * 3); },
+    onArrive: () => {
+      sfx.pop();
+      const f = createFood(id);
+      chef.hold = f;
+      chefRig.holdAnchor.add(f);
+      if (def.prep === 'chop') enqueue(taskPlaceBoard(id));
+      else if (def.prep === 'cook') enqueue(taskPlaceBurner(id));
+      else enqueue(taskPlacePlate(id));
+    },
+  });
+}
+
+function taskPlaceBoard(id) {
+  reservations.board = true;
+  return {
+    kind: 'place', x: STATION_X.board, z: -3.2, faceYaw: Math.PI, dur: 0.25,
+    onArrive: () => {
+      reservations.board = false;
+      const f = chef.hold;
+      chef.hold = null;
+      if (!f) return;
+      G.board = { id, chops: 0, need: INGREDIENTS[id].chops, mesh: f };
+      flyTo(f, kitchen.boardPos, 0.4, () => { /* stays on board */ });
+      sfx.pop();
+    },
+  };
+}
+
+function taskPlaceBurner(id) {
+  const idx = freeBurnerIndex();
+  if (idx < 0) { // shouldn't happen, but be safe
+    const f = chef.hold;
+    chef.hold = null;
+    if (f) { chefRig.holdAnchor.remove(f); }
+    return { kind: 'noop', x: chef.x, z: chef.z, dur: 0.01 };
+  }
+  reservations.burners.add(idx);
+  return {
+    kind: 'place', x: STATION_X.stove, z: -3.2, faceYaw: Math.PI, dur: 0.25,
+    onArrive: () => {
+      reservations.burners.delete(idx);
+      const f = chef.hold;
+      chef.hold = null;
+      if (!f) return;
+      G.burners[idx] = { id, t: 0, cookTime: INGREDIENTS[id].cookTime, mesh: f, state: 'cooking' };
+      kitchen.setFlame(idx, true);
+      flyTo(f, kitchen.burnerPos[idx], 0.4);
+      sfx.pop();
+    },
+  };
+}
+
+function taskPlacePlate(id) {
+  reservations.plate++;
+  return {
+    kind: 'place', x: STATION_X.plate, z: -3.2, faceYaw: Math.PI, dur: 0.25,
+    onArrive: () => {
+      reservations.plate--;
+      const f = chef.hold;
+      chef.hold = null;
+      if (!f) return;
+      flyTo(f, kitchen.platePos.clone().add(new THREE.Vector3(0, 0.15, 0)), 0.4, () => {
+        scene.remove(f);
+        addToPlate(id);
+      });
+    },
+  };
+}
+
+function taskChop() {
+  enqueue({
+    kind: 'chop', x: STATION_X.board, z: -3.2, faceYaw: Math.PI, dur: 0.3,
+    anim: t => { chef.armR.rotation.x = -0.5 + Math.sin(t * 22) * 0.55; },
+    onArrive: () => {
+      if (!G.board) return;
+      G.board.chops++;
+      sfx.chop();
+      particles.sparkles(kitchen.boardPos.clone().add(new THREE.Vector3(0, 0.2, 0)));
+      if (G.board.chops >= G.board.need) {
+        const { id, mesh: f } = G.board;
+        G.board = null;
+        flyTo(f, kitchen.platePos.clone().add(new THREE.Vector3(0, 0.15, 0)), 0.45, () => {
+          scene.remove(f);
+          addToPlate(id);
+        });
+      }
+    },
+  });
+}
+
+function zoneOf(b) {
+  if (b.state === 'burnt') return 'burnt';
+  const f = b.t / b.cookTime;
+  if (f < 0.55) return 'early';
+  if (f >= 0.66 && f <= 0.76) return 'perfect';
+  if (f <= 0.85) return 'in';
+  return 'late';
+}
+
+function taskCollectBurner(idx) {
+  enqueue({
+    kind: 'collect', x: STATION_X.stove, z: -3.2, faceYaw: Math.PI, dur: 0.3,
+    onArrive: () => collectBurner(idx),
+  });
+}
+
+function collectBurner(i) {
+  const b = G.burners[i];
+  if (!b) return;
+  if (b.state === 'burnt') {
+    particles.poof(kitchen.burnerPos[i].clone().add(new THREE.Vector3(0, 0.3, 0)));
+    scene.remove(b.mesh);
+    G.burners[i] = null;
+    kitchen.setFlame(i, false);
+    sfx.sad();
+    toast('Tossed the burnt bits. 🗑');
+    return;
+  }
+  const z = zoneOf(b);
+  if (z === 'early') {
+    toast('Still cooking… wait for the golden zone!');
+    return;
+  }
+  const perfect = z === 'perfect';
+  const { id, mesh: f } = b;
+  G.burners[i] = null;
+  kitchen.setFlame(i, false);
+  if (perfect) {
+    sfx.perfect();
+    G.coins += 2;
+    G.dayCoins += 2;
+    floater('PERFECT! +$2', kitchen.burnerPos[i].clone().add(new THREE.Vector3(0, 0.8, 0)), 'gold');
+    updateHUD();
+  }
+  flyTo(f, kitchen.platePos.clone().add(new THREE.Vector3(0, 0.15, 0)), 0.45, () => {
+    scene.remove(f);
+    addToPlate(id);
+  });
+}
+
+function taskServe(cust) {
+  enqueue({
+    kind: 'serve', x: cust.table.servePos.x, z: cust.table.servePos.z, faceYaw: Math.PI, dur: 0.35,
+    onArrive: () => {
+      if (cust.state !== 'waiting') { toast('They already left… 😢'); return; }
+      if (!G.plateDish || G.plateDish !== cust.order.id) { toast('That dish doesn\'t match their order!'); return; }
+      const dish = kitchen.plateStack.children[0];
+      if (dish) {
+        chefRig.holdAnchor.add(dish);
+        dish.position.set(0, 0, 0);
+        dish.rotation.set(0, 0, 0);
+        chef.hold = dish;
+      }
+      doServe(cust);
+    },
+  });
+}
+
+function taskClearPlate() {
+  enqueue({
+    kind: 'clear', x: STATION_X.trash, z: -3.6, faceYaw: Math.PI, dur: 0.3,
+    onArrive: () => {
+      if (!G.plate.length && !G.plateDish) return;
+      particles.poof(kitchen.platePos.clone().add(new THREE.Vector3(0, 0.3, 0)));
+      G.plate = [];
+      G.plateDish = null;
+      refreshPlate();
+      sfx.pop();
+      toast('Plate cleared! 🧽');
+    },
+  });
+}
+
+/* ---------------- customers ---------------- */
+
+function spawnCustomer() {
+  const table = kitchen.tables.find(t => !t.taken);
+  if (!table) return;
+  table.taken = true;
+  const palette = CUSTOMER_PALETTES[Math.floor(Math.random() * CUSTOMER_PALETTES.length)];
+  const rig = createCustomer(palette);
+  rig.group.position.copy(kitchen.doorPos);
+  scene.add(rig.group);
+  const recipes = RECIPES.filter(r => r.day <= G.day);
+  const order = recipes[Math.floor(Math.random() * recipes.length)];
+  const patience = G.patience * (0.9 + Math.random() * 0.25);
+  const cust = {
+    rig, table, order,
+    state: 'walking',
+    patience,
+    maxPatience: patience,
+    eatT: 0,
+    seed: Math.random() * 10,
+    popT: 0,
+    mood: 'happy',
+    ui: null,
+  };
+  rig.setBubble(order.emoji, 'happy');
+  rig.group.userData.tap = { type: 'customer', cust };
+  G.customers.push(cust);
+  addTicket(cust);
+  sfx.pop();
+}
+
+function moveToward(g, target, speed, dt, tNow) {
+  const dx = target.x - g.position.x;
+  const dz = target.z - g.position.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 0.1) return true;
+  const step = Math.min(dist, speed * dt);
+  g.position.x += (dx / dist) * step;
+  g.position.z += (dz / dist) * step;
+  g.position.y = Math.abs(Math.sin(tNow * 10 + g.id)) * 0.05;
+  g.rotation.y = Math.atan2(dx, dz);
+  return false;
+}
+
+function customerUpdate(cust, dt, tNow) {
+  const g = cust.rig.group;
+  // bubble pop-in
+  if (cust.popT < 1) {
+    cust.popT = Math.min(1, cust.popT + dt * 3);
+    const k = cust.popT;
+    const ease = 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);
+    cust.rig.bubble.scale.setScalar(0.95 * Math.max(0.01, ease));
+  }
+  if (cust.state === 'walking') {
+    if (moveToward(g, cust.table.chairPos, 2.6, dt, tNow)) {
+      cust.state = 'waiting';
+      g.rotation.y = 0; // face the camera / table
+    }
+  } else if (cust.state === 'waiting') {
+    cust.patience -= dt;
+    const frac = Math.max(0, cust.patience / cust.maxPatience);
+    if (cust.ui) {
+      cust.ui.bar.style.width = (frac * 100) + '%';
+      cust.ui.bar.style.background = frac > 0.5 ? '#7bc96f' : frac > 0.25 ? '#ffb84d' : '#ff6b6b';
+      cust.ui.el.classList.toggle('ready', G.plateDish === cust.order.id);
+    }
+    if (frac < 0.3 && cust.mood !== 'angry') {
+      cust.mood = 'angry';
+      cust.rig.setBubble(cust.order.emoji, 'angry');
+    }
+    g.position.y = -0.12 + Math.sin(tNow * 3 + cust.seed) * 0.02;
+    g.rotation.z = frac < 0.25 ? Math.sin(tNow * 30) * 0.03 : 0;
+    if (cust.patience <= 0) leaveAngry(cust);
+  } else if (cust.state === 'eating') {
+    cust.eatT += dt;
+    g.position.y = -0.12 + Math.abs(Math.sin(tNow * 6)) * 0.05;
+    if (cust.eatT > 2.2) {
+      cust.state = 'leaving';
+      cust.rig.setBubble('😋', 'happy');
+    }
+  } else if (cust.state === 'leaving') {
+    if (moveToward(g, kitchen.doorPos, 3.0, dt, tNow)) removeCustomer(cust);
+  }
+}
+
+function leaveAngry(cust) {
+  cust.state = 'leaving';
+  cust.rig.setBubble('😡', 'angry');
+  G.hearts--;
+  G.combo = 0;
+  G.comboTimer = 0;
+  sfx.sad();
+  floater('💔', cust.rig.group.position.clone().add(new THREE.Vector3(0, 2, 0)), 'bad');
+  updateHearts();
+  if (G.hearts <= 0) gameOver();
+}
+
+function removeCustomer(cust, instant = false) {
+  scene.remove(cust.rig.group);
+  cust.table.taken = false;
+  if (cust.ui) cust.ui.el.remove();
+  const i = G.customers.indexOf(cust);
+  if (i >= 0) G.customers.splice(i, 1);
+  if (!instant) sfx.pop();
+}
+
+function doServe(cust) {
+  const recipe = RECIPES.find(r => r.id === G.plateDish);
+  const frac = Math.max(0, cust.patience / cust.maxPatience);
+  const tip = Math.round(recipe.price * 0.5 * frac);
+  G.combo = G.comboTimer > 0 ? G.combo + 1 : 1;
+  G.comboTimer = 10;
+  const mult = 1 + Math.min(2, (G.combo - 1) * 0.25);
+  const total = Math.round((recipe.price + tip) * mult);
+  G.coins += total;
+  G.dayCoins += total;
+
+  G.plate = [];
+  G.plateDish = null;
+  refreshPlate();
+  if (chef.hold) {
+    chefRig.holdAnchor.remove(chef.hold);
+    chef.hold = null;
+  }
+
+  cust.state = 'eating';
+  cust.eatT = 0;
+  cust.rig.setBubble('😋', 'happy');
+  particles.hearts(cust.rig.group.position.clone().add(new THREE.Vector3(0, 1.6, 0)));
+  sfx.coin();
+  setTimeout(() => sfx.happy(), 120);
+  floater(`+$${total}`, cust.rig.group.position.clone().add(new THREE.Vector3(0, 2.2, 0)), 'gold');
+  if (G.combo >= 2) {
+    floater(`COMBO x${mult.toFixed(2).replace(/\.?0+$/, '')}`, cust.rig.group.position.clone().add(new THREE.Vector3(0, 2.7, 0)), 'combo');
+  }
+  updateHUD();
+}
+
+/* ---------------- input ---------------- */
+
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+
+function findTap(obj) {
+  let o = obj;
+  while (o) {
+    if (o.userData && o.userData.tap) return o.userData.tap;
+    o = o.parent;
+  }
+  return null;
+}
+
+canvas.addEventListener('pointerdown', e => {
+  initAudio();
+  if (G.screen !== 'playing' || G.paused) return;
+  pointer.x = (e.clientX / innerWidth) * 2 - 1;
+  pointer.y = -(e.clientY / innerHeight) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const targets = [...kitchen.tapTargets, ...G.customers.map(c => c.rig.group)];
+  const hits = raycaster.intersectObjects(targets, true);
+  if (!hits.length) return;
+  const tap = findTap(hits[0].object);
+  if (!tap) return;
+  handleTap(tap);
 });
-function resetGame(){
-  Object.assign(state,{stage:'chop',pointerDown:false,stirTurns:0,stirPoints:[],stirLastAngle:null,stirLastTime:0,stirDirection:0,stirRadialTotal:0,stirRadialCount:0,stirSpeedTotal:0,stirSpeedCount:0,stirScore:0,stoveOn:false,heat:0,cooking:false,cooked:false,cookScore:0,served:false});
-  state.chopCuts.clear();state.chopScores=[];state.stroke=[];
-  $('#bellOverlay').classList.remove('open');$('#bellOverlay').setAttribute('aria-hidden','true');
-  $('#servedNote').classList.remove('visible');$('#bellButton').style.display='';$('#againButton').hidden=true;
-  updateUI();game.scene.getScene('Kitchen').drawAll();
+
+function handleTap(tap) {
+  if (tap.type === 'board') {
+    if (G.board) taskChop();
+    else toast('Grab an ingredient first! 👇');
+  } else if (tap.type === 'stove') {
+    let idx = G.burners.findIndex(b => b && b.state !== 'burnt' && zoneOf(b) !== 'early');
+    if (idx < 0) idx = G.burners.findIndex(b => b && b.state === 'burnt');
+    if (idx < 0) {
+      if (G.burners.some(Boolean)) toast('Still cooking… wait for the golden zone!');
+      else toast('Stove is idle — grab an ingredient! 👇');
+      return;
+    }
+    taskCollectBurner(idx);
+  } else if (tap.type === 'plate') {
+    if (G.plateDish) toast('Tap the customer to serve! 🛎');
+    else if (G.plate.length) toast('Keep prepping — check the recipe!');
+    else toast('Plate is empty — start cooking!');
+  } else if (tap.type === 'trash') {
+    if (G.plate.length || G.plateDish) taskClearPlate();
+    else toast('Nothing to toss!');
+  } else if (tap.type === 'fridge') {
+    toast('Tap an ingredient below! 👇');
+  } else if (tap.type === 'customer') {
+    tryServe(tap.cust);
+  } else if (tap.type === 'table') {
+    const cust = G.customers.find(c => c.table === kitchen.tables[tap.tableIndex]);
+    if (cust) tryServe(cust);
+  }
 }
-$('#againButton').addEventListener('click',resetGame);
-updateUI();
+
+function tryServe(cust) {
+  if (cust.state !== 'waiting') return;
+  if (!G.plateDish) { toast('Cook a dish first! 🍽'); return; }
+  if (G.plateDish !== cust.order.id) { toast(`They want ${cust.order.emoji} ${cust.order.name}!`); return; }
+  taskServe(cust);
+}
+
+/* ---------------- ingredient buttons ---------------- */
+
+const ingBtns = {};
+INGREDIENT_ORDER.forEach(id => {
+  const def = INGREDIENTS[id];
+  const btn = document.createElement('button');
+  btn.className = 'ing-btn';
+  btn.dataset.id = id;
+  btn.innerHTML = `<span class="ing-emoji">${def.emoji}</span><span class="ing-name">${def.name}</span>`;
+  btn.addEventListener('click', () => {
+    initAudio();
+    sfx.click();
+    taskFetch(id);
+  });
+  ingBarEl.appendChild(btn);
+  ingBtns[id] = btn;
+});
+
+function shakeBtn(id) {
+  const b = ingBtns[id];
+  if (!b) return;
+  b.classList.remove('shake');
+  void b.offsetWidth;
+  b.classList.add('shake');
+}
+
+function updateIngButtons() {
+  INGREDIENT_ORDER.forEach(id => {
+    const def = INGREDIENTS[id];
+    const disabled =
+      (def.prep === 'chop' && (G.board || reservations.board)) ||
+      (def.prep === 'cook' && freeBurnerIndex() < 0) ||
+      (def.prep === 'none' && potentialPlateCount() >= 4);
+    ingBtns[id].classList.toggle('disabled', disabled);
+  });
+}
+
+/* ---------------- tickets ---------------- */
+
+function addTicket(cust) {
+  const el = document.createElement('div');
+  el.className = 'ticket';
+  el.innerHTML = `<div class="t-avatar" style="background:${cust.rig.paletteCss}">${cust.order.emoji}</div><div class="t-info"><div class="t-name">${cust.order.name}</div><div class="t-bar"><div class="t-fill"></div></div></div>`;
+  el.addEventListener('click', () => {
+    initAudio();
+    sfx.click();
+    tryServe(cust);
+  });
+  ticketsEl.appendChild(el);
+  cust.ui = { el, bar: el.querySelector('.t-fill') };
+}
+
+/* ---------------- HUD / feedback ---------------- */
+
+function updateHUD() {
+  coinsEl.textContent = G.coins;
+  dayEl.textContent = G.day;
+}
+
+function updateHearts() {
+  heartsEl.textContent = '❤️'.repeat(Math.max(0, G.hearts)) + '🖤'.repeat(Math.max(0, 3 - G.hearts));
+}
+
+function updateTimerHUD() {
+  const frac = Math.max(0, G.timeLeft / G.duration);
+  timerFill.style.width = (frac * 100) + '%';
+  timerFill.style.background = frac > 0.4 ? 'linear-gradient(90deg,#2ec4b6,#7bc96f)' : 'linear-gradient(90deg,#ff6b6b,#ffb84d)';
+  const s = Math.ceil(G.timeLeft);
+  timerText.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function updateComboHUD() {
+  if (G.combo >= 2 && G.comboTimer > 0) {
+    comboEl.classList.remove('hidden');
+    comboX.textContent = 'x' + (1 + Math.min(2, (G.combo - 1) * 0.25)).toFixed(2).replace(/\.?0+$/, '');
+    comboFill.style.width = (G.comboTimer / 10 * 100) + '%';
+  } else {
+    comboEl.classList.add('hidden');
+  }
+}
+
+let lastHint = '';
+function updateHint() {
+  const waiting = G.customers.find(c => c.state === 'waiting');
+  const inZone = G.burners.some(b => b && b.state !== 'burnt' && zoneOf(b) !== 'early');
+  const burnt = G.burners.some(b => b && b.state === 'burnt');
+  let h;
+  if (G.plateDish && waiting) h = '🛎 Tap the customer to serve!';
+  else if (inZone) h = '🔥 Tap the stove — perfect time!';
+  else if (burnt) h = '😖 Burnt! Tap the stove to toss it.';
+  else if (G.board) h = '🔪 Tap the cutting board to chop!';
+  else if (G.burners.some(Boolean)) h = '👀 Watch the stove — grab it in the golden zone!';
+  else if (waiting) h = '👇 Tap an ingredient to start cooking!';
+  else h = '😊 Waiting for customers…';
+  if (h !== lastHint) {
+    hintEl.textContent = h;
+    lastHint = h;
+  }
+}
+
+let toastTimer = null;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
+}
+
+function projectToScreen(v3) {
+  const v = v3.clone().project(camera);
+  if (v.z > 1) return null;
+  return { x: (v.x * 0.5 + 0.5) * innerWidth, y: (-v.y * 0.5 + 0.5) * innerHeight };
+}
+
+function floater(text, worldPos, cls = '') {
+  const p = projectToScreen(worldPos);
+  if (!p) return;
+  const el = document.createElement('div');
+  el.className = 'floater ' + cls;
+  el.textContent = text;
+  el.style.left = p.x + 'px';
+  el.style.top = p.y + 'px';
+  floatersEl.appendChild(el);
+  setTimeout(() => el.remove(), 1500);
+}
+
+/* ---------------- station bars (projected HTML) ---------------- */
+
+function makeBar(cls) {
+  const el = document.createElement('div');
+  el.className = 'station-bar ' + cls;
+  el.innerHTML = '<div class="sb-zone"></div><div class="sb-perfect"></div><div class="sb-fill"></div><div class="sb-label"></div>';
+  barsEl.appendChild(el);
+  return { el, fill: el.querySelector('.sb-fill'), label: el.querySelector('.sb-label') };
+}
+const boardBar = makeBar('board-bar');
+const burnerBars = [makeBar('burner-bar'), makeBar('burner-bar')];
+
+function placeBar(bar, anchor, visible) {
+  if (!visible) {
+    bar.el.style.display = 'none';
+    return;
+  }
+  const p = projectToScreen(anchor);
+  if (!p) {
+    bar.el.style.display = 'none';
+    return;
+  }
+  bar.el.style.display = 'block';
+  bar.el.style.transform = `translate(-50%,-100%) translate(${p.x}px,${p.y}px)`;
+}
+
+function updateBars() {
+  // board
+  if (G.board) {
+    placeBar(boardBar, kitchen.boardPos.clone().add(new THREE.Vector3(0, 0.55, 0)), true);
+    boardBar.fill.style.width = (G.board.chops / G.board.need * 100) + '%';
+    boardBar.label.textContent = 'Chop!';
+    boardBar.el.classList.remove('in-zone', 'perfect', 'burnt');
+  } else {
+    placeBar(boardBar, kitchen.boardPos, false);
+  }
+  // burners
+  G.burners.forEach((b, i) => {
+    const bar = burnerBars[i];
+    if (!b) {
+      placeBar(bar, kitchen.burnerPos[i], false);
+      return;
+    }
+    placeBar(bar, kitchen.burnerPos[i].clone().add(new THREE.Vector3(0, 0.6, 0)), true);
+    const frac = Math.min(1, b.t / b.cookTime);
+    bar.fill.style.width = (frac * 100) + '%';
+    const z = zoneOf(b);
+    bar.el.classList.toggle('in-zone', z === 'in' || z === 'late');
+    bar.el.classList.toggle('perfect', z === 'perfect');
+    bar.el.classList.toggle('burnt', z === 'burnt');
+    bar.label.textContent = z === 'burnt' ? 'Burnt!' : z === 'perfect' ? 'PERFECT!' : z === 'in' || z === 'late' ? 'Tap!' : 'Cooking…';
+  });
+}
+
+/* ---------------- day flow ---------------- */
+
+function clearEntities() {
+  for (const c of [...G.customers]) removeCustomer(c, true);
+  G.customers = [];
+  G.plate = [];
+  G.plateDish = null;
+  refreshPlate();
+  if (G.board) {
+    scene.remove(G.board.mesh);
+    G.board = null;
+  }
+  G.burners.forEach((b, i) => {
+    if (b) scene.remove(b.mesh);
+    G.burners[i] = null;
+    kitchen.setFlame(i, false);
+  });
+  chef.queue = [];
+  chef.current = null;
+  if (chef.hold) {
+    chefRig.holdAnchor.remove(chef.hold);
+    chef.hold = null;
+  }
+  chef.x = 0;
+  chef.z = -3.2;
+  chef.targetYaw = 0;
+  reservations.board = false;
+  reservations.burners.clear();
+  reservations.plate = 0;
+  ticketsEl.innerHTML = '';
+  sfx.stopSizzle();
+}
+
+function startDay(n) {
+  G.day = n;
+  const cfg = dayConfig(n);
+  G.duration = cfg.duration;
+  G.timeLeft = cfg.duration;
+  G.goal = cfg.goal;
+  G.spawnInterval = cfg.spawn;
+  G.patience = cfg.patience;
+  G.dayCoins = 0;
+  G.hearts = 3;
+  G.combo = 0;
+  G.comboTimer = 0;
+  G.spawnTimer = 1.2;
+  clearEntities();
+  updateHUD();
+  updateHearts();
+  updateTimerHUD();
+  toast(`Day ${n} — earn $${cfg.goal} to pass! 🎯`);
+}
+
+function saveBest() {
+  if (G.day > best.day || (G.day === best.day && G.coins > best.coins)) {
+    best = { day: G.day, coins: G.coins };
+    try { localStorage.setItem('cozy3d_best', JSON.stringify(best)); } catch (e) { /* ignore */ }
+  }
+}
+
+function endDay() {
+  G.screen = 'dayEnd';
+  for (const c of G.customers) {
+    if (c.state === 'waiting' || c.state === 'eating') c.state = 'leaving';
+  }
+  sfx.stopSizzle();
+  saveBest();
+  const earned = G.dayCoins;
+  if (earned >= G.goal) {
+    const stars = earned >= G.goal * 1.8 ? 3 : earned >= G.goal * 1.3 ? 2 : 1;
+    $('day-title').textContent = `Day ${G.day} Complete!`;
+    const starEls = $('stars').children;
+    for (let i = 0; i < 3; i++) starEls[i].classList.toggle('off', i >= stars);
+    $('day-earn').textContent = `You earned $${earned}`;
+    $('day-goal').textContent = `Goal was $${G.goal} 🎉`;
+    showOverlay('day-screen');
+    sfx.happy();
+  } else {
+    $('fail-earn').textContent = `You earned $${earned} — the goal was $${G.goal}.`;
+    showOverlay('fail-screen');
+    sfx.sad();
+  }
+}
+
+function gameOver() {
+  if (G.screen === 'over') return;
+  G.screen = 'over';
+  saveBest();
+  $('over-earn').textContent = `You earned $${G.coins} across ${G.day} day${G.day > 1 ? 's' : ''}!`;
+  $('over-best').textContent = `Best: Day ${best.day} • $${best.coins}`;
+  showOverlay('over-screen');
+  sfx.sad();
+}
+
+function showOverlay(id) {
+  ['start-screen', 'day-screen', 'fail-screen', 'over-screen', 'pause-screen'].forEach(s => {
+    $(s).classList.toggle('hidden', s !== id);
+  });
+}
+
+function hideOverlays() {
+  ['start-screen', 'day-screen', 'fail-screen', 'over-screen', 'pause-screen'].forEach(s => $(s).classList.add('hidden'));
+}
+
+function showGameUI() {
+  hudEl.classList.remove('hidden');
+  hintEl.classList.remove('hidden');
+  ingBarEl.classList.remove('hidden');
+}
+
+/* ---------------- overlay buttons ---------------- */
+
+$('play-btn').addEventListener('click', () => {
+  initAudio();
+  sfx.click();
+  hideOverlays();
+  showGameUI();
+  G.screen = 'playing';
+  G.coins = 0;
+  startDay(1);
+});
+
+$('next-btn').addEventListener('click', () => {
+  initAudio();
+  sfx.click();
+  hideOverlays();
+  G.screen = 'playing';
+  startDay(G.day + 1);
+});
+
+$('retry-btn').addEventListener('click', () => {
+  initAudio();
+  sfx.click();
+  hideOverlays();
+  G.screen = 'playing';
+  startDay(G.day);
+});
+
+$('again-btn').addEventListener('click', () => {
+  initAudio();
+  sfx.click();
+  hideOverlays();
+  G.screen = 'playing';
+  G.coins = 0;
+  startDay(1);
+});
+
+$('pause-btn').addEventListener('click', () => {
+  if (G.screen !== 'playing') return;
+  G.paused = true;
+  showOverlay('pause-screen');
+  sfx.click();
+});
+
+$('resume-btn').addEventListener('click', () => {
+  G.paused = false;
+  hideOverlays();
+  sfx.click();
+});
+
+$('restart-btn').addEventListener('click', () => {
+  G.paused = false;
+  hideOverlays();
+  G.coins -= G.dayCoins;
+  startDay(G.day);
+  sfx.click();
+});
+
+$('sound-btn').addEventListener('click', () => {
+  initAudio();
+  setMuted(!isMuted());
+  $('sound-btn').textContent = isMuted() ? '🔇' : '🔊';
+});
+
+if (best.day > 0) {
+  $('best-line').textContent = `Best: Day ${best.day} • $${best.coins}`;
+}
+
+/* ---------------- camera parallax ---------------- */
+
+let pointerX = 0;
+let pointerY = 0;
+addEventListener('pointermove', e => {
+  pointerX = (e.clientX / innerWidth) * 2 - 1;
+  pointerY = (e.clientY / innerHeight) * 2 - 1;
+});
+
+function updateCamera(dt, tNow) {
+  const tx = CAM_BASE.x + pointerX * 0.9;
+  const ty = CAM_BASE.y - pointerY * 0.5 + Math.sin(tNow * 0.4) * 0.06;
+  camera.position.x += (tx - camera.position.x) * Math.min(1, dt * 3);
+  camera.position.y += (ty - camera.position.y) * Math.min(1, dt * 3);
+  camera.position.z = CAM_BASE.z;
+  camera.lookAt(CAM_LOOK);
+}
+
+/* ---------------- main loop ---------------- */
+
+const clock = new THREE.Clock();
+let tNow = 0;
+
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(0.05, clock.getDelta());
+  tNow += dt;
+
+  if (G.screen === 'playing' && !G.paused) {
+    G.timeLeft -= dt;
+    if (G.timeLeft <= 0) {
+      G.timeLeft = 0;
+      endDay();
+    }
+
+    G.spawnTimer -= dt;
+    if (G.spawnTimer <= 0) {
+      spawnCustomer();
+      G.spawnTimer = G.spawnInterval * (0.75 + Math.random() * 0.5);
+    }
+
+    // burners
+    let anyCooking = false;
+    G.burners.forEach((b, i) => {
+      if (!b) return;
+      b.t += dt;
+      anyCooking = true;
+      if (Math.random() < dt * 6) {
+        particles.steam(kitchen.burnerPos[i].clone().add(new THREE.Vector3(0, 0.25, 0)));
+      }
+      if (b.t / b.cookTime > 1.15 && b.state !== 'burnt') {
+        b.state = 'burnt';
+        b.mesh.setState('burnt');
+        sfx.sad();
+        toast('🔥 Burnt! Tap the stove to toss it.');
+      }
+    });
+    if (anyCooking) sfx.startSizzle(); else sfx.stopSizzle();
+    kitchen.stoveLight.intensity = anyCooking ? 10 + Math.sin(tNow * 23) * 3 : 0;
+
+    // combo decay
+    if (G.comboTimer > 0) {
+      G.comboTimer -= dt;
+      if (G.comboTimer <= 0) G.combo = 0;
+    }
+
+    // customers
+    for (let i = G.customers.length - 1; i >= 0; i--) {
+      customerUpdate(G.customers[i], dt, tNow);
+    }
+
+    updateTimerHUD();
+    updateComboHUD();
+    updateHint();
+    updateIngButtons();
+  }
+
+  if (!G.paused) {
+    chefUpdate(dt, tNow);
+    updateTweens(dt);
+    particles.update(dt);
+  }
+  updateBars();
+  updateCamera(dt, tNow);
+  renderer.render(scene, camera);
+});

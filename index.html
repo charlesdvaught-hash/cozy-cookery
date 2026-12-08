@@ -2,57 +2,89 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f5eddf" />
-    <meta name="description" content="Cozy Cookery — a small, gentle cooking game. Chop, stir, cook, and serve a forest skillet toast at your own pace." />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#ff7a59" />
+    <meta name="description" content="Cozy Cookery 3D — run the coziest 3D kitchen in town. Chop, cook, and serve happy customers!" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap" rel="stylesheet" />
-    <title>Cozy Cookery — The Quiet Kitchen</title>
+    <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <title>Cozy Cookery 3D — Kitchen Rush</title>
   </head>
   <body>
     <div id="app">
-      <header class="topbar">
-        <a class="brand" href="#" aria-label="Cozy Cookery home"><span class="brand-mark">✿</span><span>COZY <b>COOKERY</b></span></a>
-        <div class="top-note"><span class="tiny-spark">✦</span> No rush. Just dinner.</div>
-        <button class="sound-toggle" id="soundToggle" aria-label="Toggle sound">♫ <span>Sound on</span></button>
-      </header>
-      <main class="game-shell">
-        <section class="intro-row">
-          <div><div class="eyebrow">TONIGHT IN THE LITTLE KITCHEN</div><h1>Forest skillet toast</h1><p>Take your time. Make it your own.</p></div>
-          <div class="recipe-pill"><span class="recipe-icon">♨</span><span><b>New recipe</b><small>Cozy · one serving</small></span></div>
-        </section>
-        <section class="stage-card">
-          <div class="progress-row">
-            <div class="stepper" id="stepper">
-              <button class="step active" data-step="chop"><span class="step-number">1</span><span>Chop</span><i class="step-check">✓</i></button>
-              <span class="step-connector"></span>
-              <button class="step" data-step="stir"><span class="step-number">2</span><span>Stir</span><i class="step-check">✓</i></button>
-              <span class="step-connector"></span>
-              <button class="step" data-step="cook"><span class="step-number">3</span><span>Cook</span><i class="step-check">✓</i></button>
-              <span class="step-connector"></span>
-              <button class="step" data-step="serve"><span class="step-number">4</span><span>Serve</span><i class="step-check">✓</i></button>
-            </div>
-            <div class="comfort-tag"><span>☼</span> Gentle pace</div>
+      <canvas id="c"></canvas>
+      <div id="vignette"></div>
+
+      <div id="hud" class="hidden">
+        <div class="hud-top">
+          <div class="pill coin-pill">🪙 <span id="coins">0</span></div>
+          <div class="pill">📅 Day <span id="day">1</span></div>
+          <div class="timer-wrap"><div id="timer-fill"></div><span id="timer-text">1:30</span></div>
+          <div class="pill" id="hearts">❤️❤️❤️</div>
+          <button class="icon-btn" id="sound-btn" aria-label="Toggle sound">🔊</button>
+          <button class="icon-btn" id="pause-btn" aria-label="Pause">⏸</button>
+        </div>
+        <div id="tickets"></div>
+        <div id="combo" class="hidden">🔥 COMBO <b id="combo-x">x2</b><div class="combo-bar"><div id="combo-fill"></div></div></div>
+      </div>
+
+      <div id="hint" class="hidden"></div>
+      <div id="ingredient-bar" class="hidden"></div>
+      <div id="bars"></div>
+      <div id="floaters"></div>
+      <div id="toast"></div>
+
+      <div class="overlay" id="start-screen">
+        <div class="panel">
+          <div class="logo-emoji">👨‍🍳</div>
+          <h1>Cozy Cookery <span>3D</span></h1>
+          <p class="tagline">Run the coziest kitchen in town!</p>
+          <div class="howto">
+            <div class="how-row"><span>🥕</span><p>Tap ingredients to grab them. Chop on the board, cook on the stove.</p></div>
+            <div class="how-row"><span>🔥</span><p>Grab food in the <b>golden zone</b> — too early is raw, too late is burnt!</p></div>
+            <div class="how-row"><span>🛎</span><p>Tap a customer to serve before their patience runs out. Chain serves for combos!</p></div>
           </div>
-          <div class="play-area">
-            <div id="game" aria-label="Interactive cooking minigame"></div>
-            <div class="canvas-hint" id="canvasHint">Drag through the dotted guides to slice the carrot.</div>
-            <div class="toast" id="toast" aria-live="polite"></div>
-          </div>
-          <div class="task-bar">
-            <div class="task-copy"><div class="task-kicker" id="taskKicker">PREP · CARROT</div><div class="task-title" id="taskTitle">Make even little coins</div><div class="task-instruction" id="taskInstruction">Swipe across each guide. Aim for the sample size.</div></div>
-            <div class="task-action"><div class="quality-wrap"><span id="qualityLabel">CUT EVENNESS</span><div class="quality-track"><div id="qualityFill"></div></div></div><button class="primary-btn" id="actionBtn">Ready to stir <span>→</span></button></div>
-          </div>
-        </section>
-        <section class="lower-row">
-          <div class="tip-card"><div class="tip-icon">☘</div><div><b id="tipTitle">A little kitchen note</b><p id="tipText">The sample on the board is your guide. A bit of variation is perfectly delicious.</p></div></div>
-          <div class="pantry-card"><div class="pantry-label">ON THE COUNTER</div><div class="ingredients"><span class="ingredient"><i class="ing carrot"></i>Carrot</span><span class="ingredient"><i class="ing herb"></i>Wild thyme</span><span class="ingredient"><i class="ing butter"></i>Butter</span><span class="ingredient"><i class="ing bread"></i>Sourdough</span></div></div>
-        </section>
-        <footer><span>Made slowly, with care.</span><span class="footer-flower">✿</span><span>Cozy Cookery · prototype</span></footer>
-      </main>
-      <div class="bell-overlay" id="bellOverlay" aria-hidden="true"><div class="bell-card"><div class="bell-flower">✿</div><div class="eyebrow">SERVICE WINDOW</div><h2>That looks lovely.</h2><p>Your forest skillet toast is ready. A little bell, and off it goes.</p><button class="bell-button" id="bellButton">Place in the window <span>♬</span></button><div class="served-note" id="servedNote">Ding! A new recipe for your cookbook.</div><button class="bell-button ghost" id="againButton" hidden>Cook it again <span>↺</span></button></div></div>
-      <div class="bell-pulse" id="bellPulse">DING ♬</div>
+          <button class="big-btn" id="play-btn">▶ PLAY</button>
+          <p class="best" id="best-line"></p>
+        </div>
+      </div>
+
+      <div class="overlay hidden" id="day-screen">
+        <div class="panel">
+          <h2 id="day-title">Day Complete!</h2>
+          <div class="stars" id="stars"><span>⭐</span><span>⭐</span><span>⭐</span></div>
+          <p class="earn" id="day-earn">You earned $0</p>
+          <p class="goal-line" id="day-goal"></p>
+          <button class="big-btn" id="next-btn">Next Day ▶</button>
+        </div>
+      </div>
+
+      <div class="overlay hidden" id="fail-screen">
+        <div class="panel">
+          <div class="logo-emoji">😅</div>
+          <h2>Goal Missed!</h2>
+          <p class="earn" id="fail-earn"></p>
+          <button class="big-btn" id="retry-btn">↺ Retry Day</button>
+        </div>
+      </div>
+
+      <div class="overlay hidden" id="over-screen">
+        <div class="panel">
+          <div class="logo-emoji">🌙</div>
+          <h2>Kitchen Closed</h2>
+          <p class="earn" id="over-earn"></p>
+          <p class="best" id="over-best"></p>
+          <button class="big-btn" id="again-btn">↺ Play Again</button>
+        </div>
+      </div>
+
+      <div class="overlay hidden" id="pause-screen">
+        <div class="panel">
+          <h2>Paused</h2>
+          <button class="big-btn" id="resume-btn">▶ Resume</button>
+          <button class="big-btn alt" id="restart-btn">↺ Restart Day</button>
+        </div>
+      </div>
     </div>
     <script type="module" src="/src/main.js"></script>
   </body>
