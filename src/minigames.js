@@ -7,7 +7,7 @@ import { sfx } from './audio.js';
 const META = {
   chop: { emoji: '🔪', title: 'Chop', hint: 'Swipe across a food to slice it. Straight, even cuts score best!' },
   stir: { emoji: '🥣', title: 'Stir', hint: 'Circle the spoon around the bowl — smooth and steady wins.' },
-  boil: { emoji: '🍲', title: 'Simmer', hint: 'Pop the rising bubbles before they fade away!' },
+  boil: { emoji: '🍲', title: 'Simmer', hint: 'Drag the dial to hold a gentle simmer — not too cool, not boiling over!' },
   cook: { emoji: '🍳', title: 'Cook', hint: 'Lift the pan when it turns golden — not pale, not burnt!' },
 };
 const CHEERS = ['Lovely!', 'Beautiful work!', 'Just right!', 'Nicely done!', 'Cozy perfection!'];
@@ -320,85 +320,152 @@ function stirGame(ctx) {
   };
 }
 
-/* ============================== BOIL ============================== */
+/* ============================== BOIL (simmer control) ============================== */
 function boilGame(ctx) {
   const { g } = ctx;
-  const st = { bubbles: [], spawned: 0, popped: 0, bursts: [], nextSpawn: 0, popRings: [] };
-  let pot = {};
+  const st = { heat: 0.45, temp: 0.15, inZone: 0, elapsed: 0, scorch: 0, dragging: false, bubbles: [], splashes: [], nextBub: 0 };
+  const BAND = [0.55, 0.8];   // gentle simmer zone
+  const NEED = 4;             // seconds held in-zone to finish
+  let pot = {}, dial = {};
   function layout() {
     const { W, H } = ctx;
-    pot = { x: W / 2, y: H * 0.5, w: Math.min(340, W * 0.7), h: Math.min(210, H * 0.42) };
+    pot = { x: W * 0.4, y: H * 0.48, w: Math.min(300, W * 0.5), h: Math.min(190, H * 0.38) };
+    dial = { x: W * 0.8, y0: H * 0.18, y1: H * 0.74 };
   }
   layout();
 
+  const heatAt = (y) => Math.min(1, Math.max(0, (dial.y1 - y) / (dial.y1 - dial.y0)));
+  const nearDial = (p) => Math.abs(p.x - dial.x) < 64 && p.y > dial.y0 - 40 && p.y < dial.y1 + 40;
+
   return {
-    down(p) {
-      for (const b of st.bubbles) {
-        if (!b.popped && Math.hypot(p.x - b.x, p.y - b.y) < b.r + 14) {
-          b.popped = true;
-          sfx.pop();
-          st.popped++;
-          st.popRings.push({ x: b.x, y: b.y, r: b.r, life: 0.4 });
-          if (st.popped >= 6) this.enableDone(true);
-          return;
-        }
-      }
-    },
+    down(p) { if (nearDial(p)) { st.dragging = true; st.heat = heatAt(p.y); } },
+    move(p) { if (st.dragging) st.heat = heatAt(p.y); },
+    up() { st.dragging = false; },
     complete() {
-      this.finish(st.spawned ? 45 + 55 * (st.popped / Math.max(st.spawned, 6)) : 50);
+      const pct = st.elapsed > 0.5 ? st.inZone / st.elapsed : 0;
+      const score = Math.min(100, Math.max(30, 45 + 55 * pct - st.scorch * 8));
+      const cheer = score >= 85 ? 'A perfect gentle simmer!' : st.temp > BAND[1] ? 'A bit of a rolling boil!' : 'Nicely simmered!';
+      this.finish(score, cheer);
     },
     draw(t, dt) {
       const { W, H } = ctx;
       layout();
-      // pot body
+      // temperature lags the dial — overshoot is real
+      st.temp = Math.min(1.05, Math.max(0, st.temp + (st.heat * 1.05 - st.temp) * 0.85 * dt));
+      st.elapsed += dt;
+      const inBand = st.temp >= BAND[0] && st.temp <= BAND[1];
+      if (inBand) st.inZone += dt;
+      if (st.temp > 0.93) st.scorch += dt;
+      if (st.inZone >= NEED || st.elapsed >= 20) this.enableDone(true);
+      // live hint
+      if (st.temp < BAND[0]) ctx.hint('A little hotter… the pot is barely warm.');
+      else if (inBand) ctx.hint('Perfect simmer — hold it right there!');
+      else if (st.temp <= 0.93) ctx.hint('Getting lively — ease off a touch.');
+      else ctx.hint('Too hot! It\'s boiling over!');
+
+      // ---- pot ----
       g.fillStyle = '#5d6658';
       rr(g, pot.x - pot.w / 2, pot.y - pot.h * 0.1, pot.w, pot.h * 0.72, 18);
       g.fill();
       g.fillStyle = '#79836f';
       g.beginPath(); g.ellipse(pot.x, pot.y - pot.h * 0.1, pot.w / 2, pot.h * 0.16, 0, 0, Math.PI * 2); g.fill();
-      // liquid
-      g.fillStyle = '#7fb3c9';
-      g.beginPath(); g.ellipse(pot.x, pot.y - pot.h * 0.08, pot.w * 0.44, pot.h * 0.11, 0, 0, Math.PI * 2); g.fill();
-      // flame flicker
-      for (let i = 0; i < 6; i++) {
-        const fx = pot.x - pot.w * 0.3 + i * pot.w * 0.12;
-        const fh = 16 + Math.sin(t * 6 + i) * 7;
+      // liquid: cool blue → simmering jade → scorched murk
+      const lq = st.temp < BAND[0]
+        ? mixCss(0x7fb3c9, 0x74b89b, st.temp / BAND[0])
+        : st.temp <= 0.93
+          ? mixCss(0x74b89b, 0x9a9558, (st.temp - BAND[0]) / (0.93 - BAND[0]))
+          : mixCss(0x9a9558, 0x6e5238, Math.min(1, (st.temp - 0.93) / 0.12));
+      g.fillStyle = lq;
+      const slosh = st.temp > BAND[1] ? Math.sin(t * 12) * (st.temp - BAND[1]) * 14 : 0;
+      g.beginPath(); g.ellipse(pot.x, pot.y - pot.h * 0.08 + slosh * 0.3, pot.w * 0.44, pot.h * 0.11 + slosh * 0.2, 0, 0, Math.PI * 2); g.fill();
+      // bubbles: purely visual, intensity follows temperature
+      st.nextBub -= dt;
+      if (st.nextBub <= 0 && st.temp > 0.3) {
+        st.nextBub = Math.max(0.05, 0.5 - st.temp * 0.42);
+        st.bubbles.push({ x: pot.x + (Math.random() - 0.5) * pot.w * 0.7, y: pot.y - pot.h * 0.08, r: 3 + st.temp * 9, life: 0.9 });
+      }
+      for (const b of st.bubbles) {
+        b.y -= dt * (14 + st.temp * 40); b.life -= dt;
+        if (b.life > 0) {
+          g.fillStyle = `rgba(230,245,250,${Math.min(0.7, b.life)})`;
+          g.beginPath(); g.arc(b.x, b.y, b.r, 0, Math.PI * 2); g.fill();
+        }
+      }
+      st.bubbles = st.bubbles.filter((b) => b.life > 0);
+      // steam when warm
+      if (st.temp > 0.5) {
+        g.strokeStyle = 'rgba(255,250,235,0.6)';
+        g.lineWidth = 3;
+        for (let k = 0; k < 3; k++) {
+          const sx = pot.x - 26 + k * 26;
+          g.beginPath();
+          g.moveTo(sx, pot.y - pot.h * 0.22);
+          g.quadraticCurveTo(sx - 6, pot.y - pot.h * 0.38, sx + Math.sin(t * 3 + k) * 7, pot.y - pot.h * 0.52);
+          g.stroke();
+        }
+      }
+      // splash droplets when boiling over
+      if (st.temp > 0.93 && st.splashes.length < 30 && Math.random() < dt * 14) {
+        st.splashes.push({ x: pot.x + (Math.random() - 0.5) * pot.w * 0.5, y: pot.y - pot.h * 0.1, vx: (Math.random() - 0.5) * 160, vy: -120 - Math.random() * 80, life: 0.6 });
+        if (Math.random() < 0.3) sfx.pop();
+      }
+      for (const s of st.splashes) {
+        s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 340 * dt; s.life -= dt;
+        if (s.life > 0) { g.fillStyle = lq; g.beginPath(); g.arc(s.x, s.y, 4, 0, Math.PI * 2); g.fill(); }
+      }
+      st.splashes = st.splashes.filter((s) => s.life > 0 && s.y < H * 0.95);
+      // flames scale with the DIAL position, not the temp
+      const flameN = Math.round(3 + st.heat * 4);
+      for (let i = 0; i < flameN; i++) {
+        const fx = pot.x - pot.w * 0.3 + i * (pot.w * 0.6) / Math.max(1, flameN - 1);
+        const fh = (8 + st.heat * 22) + Math.sin(t * 8 + i * 1.3) * 6;
         g.fillStyle = i % 2 ? '#f4a34f' : '#f4c56a';
         g.beginPath();
-        g.moveTo(fx - 7, pot.y + pot.h * 0.68);
-        g.lineTo(fx + 7, pot.y + pot.h * 0.68);
-        g.lineTo(fx + Math.sin(t * 8 + i) * 4, pot.y + pot.h * 0.68 - fh);
+        g.moveTo(fx - 6, pot.y + pot.h * 0.66);
+        g.lineTo(fx + 6, pot.y + pot.h * 0.66);
+        g.lineTo(fx + Math.sin(t * 7 + i) * 3, pot.y + pot.h * 0.66 - fh);
         g.fill();
       }
-      // spawn bubbles
-      st.nextSpawn -= dt;
-      if (st.nextSpawn <= 0 && st.popped < 6) {
-        st.nextSpawn = 0.5;
-        st.spawned++;
-        st.bubbles.push({ x: pot.x + (Math.random() - 0.5) * pot.w * 0.7, y: pot.y - pot.h * 0.08, r: 8 + Math.random() * 10, life: 1.4, popped: false });
-      }
-      // bubbles rise/pop
-      for (const b of st.bubbles) {
-        b.y -= dt * 26; b.life -= dt;
-        if (b.life <= 0) continue;
-        const fade = Math.min(1, b.life);
-        g.strokeStyle = `rgba(255,255,255,${fade * 0.9})`;
-        g.fillStyle = `rgba(220,240,250,${fade * 0.55})`;
-        g.lineWidth = 2.5;
-        g.beginPath(); g.arc(b.x, b.y, b.r, 0, Math.PI * 2); g.fill(); g.stroke();
-      }
-      st.bubbles = st.bubbles.filter((b) => b.life > 0 && !b.popped);
-      // pop rings
-      for (const r of st.popRings) {
-        r.r += dt * 140; r.life -= dt;
-        if (r.life > 0) { g.strokeStyle = `rgba(255,255,255,${r.life * 2})`; g.lineWidth = 3; g.beginPath(); g.arc(r.x, r.y, r.r, 0, Math.PI * 2); g.stroke(); }
-      }
-      st.popRings = st.popRings.filter((r) => r.life > 0);
-      // progress
-      g.font = '700 16px Fredoka, sans-serif';
+      // simmer progress bar under the pot
+      const pw = pot.w * 0.9, px = pot.x - pw / 2, py = pot.y + pot.h * 0.78;
+      g.fillStyle = 'rgba(255,250,240,0.85)';
+      rr(g, px, py, pw, 14, 7); g.fill();
+      g.fillStyle = '#6f9e57';
+      rr(g, px + 2, py + 2, Math.max(4, (pw - 4) * Math.min(1, st.inZone / NEED)), 10, 5); g.fill();
+      g.font = '700 13px Fredoka, sans-serif';
       g.textAlign = 'center';
-      g.fillStyle = '#6a5238';
-      g.fillText(`${st.popped} / 6 bubbles popped`, pot.x, pot.y + pot.h * 0.85);
+      g.fillStyle = '#8a6a4e';
+      g.fillText(`gentle simmer ${Math.min(NEED, st.inZone).toFixed(1)}s / ${NEED}s`, pot.x, py + 32);
+
+      // ---- burner dial ----
+      const dw = 26;
+      g.fillStyle = 'rgba(255,250,240,0.85)';
+      rr(g, dial.x - dw / 2, dial.y0, dw, dial.y1 - dial.y0, dw / 2); g.fill();
+      // simmer band on the dial
+      const bTop = dial.y1 - BAND[1] * (dial.y1 - dial.y0);
+      const bBot = dial.y1 - BAND[0] * (dial.y1 - dial.y0);
+      g.fillStyle = 'rgba(111,158,87,0.55)';
+      rr(g, dial.x - dw / 2 + 3, bTop, dw - 6, bBot - bTop, 6); g.fill();
+      // mercury = liquid temperature (lags the dial!)
+      const mercY = dial.y1 - Math.min(1, st.temp) * (dial.y1 - dial.y0);
+      g.fillStyle = st.temp > 0.93 ? '#c0392b' : inBand ? '#6f9e57' : '#d9832b';
+      g.fillRect(dial.x - dw / 2 + 5, mercY, dw - 10, dial.y1 - mercY);
+      g.beginPath(); g.arc(dial.x, mercY, dw / 2 + 4, 0, Math.PI * 2); g.fill();
+      // knob = heat setting
+      const knobY = dial.y1 - st.heat * (dial.y1 - dial.y0);
+      g.fillStyle = st.dragging ? '#ff7b54' : '#e8684a';
+      g.beginPath(); g.arc(dial.x, knobY, 20, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#fff';
+      g.beginPath(); g.arc(dial.x, knobY, 12, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#e8684a';
+      g.beginPath(); g.arc(dial.x, knobY, 6, 0, Math.PI * 2); g.fill();
+      g.font = '700 13px Fredoka, sans-serif';
+      g.fillStyle = '#8a6a4e';
+      g.fillText('🔥 burner', dial.x, dial.y1 + 26);
+      g.fillText('boil over!', dial.x, dial.y0 - 12);
+      g.textAlign = 'right';
+      g.fillText('simmer →', dial.x - dw / 2 - 8, (bTop + bBot) / 2 + 4);
+      g.textAlign = 'center';
     },
   };
 }

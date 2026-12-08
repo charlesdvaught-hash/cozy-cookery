@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 
-const BASE = 'http://127.0.0.1:4173';
+const BASE = process.env.BASE || 'http://127.0.0.1:4173';
 const shot = (p, n) => p.screenshot({ path: `mg-${n}.png` });
 let pass = 0, fail = 0;
 const ok = (name, cond) => { cond ? pass++ : fail++; console.log(`${cond ? 'PASS' : 'FAIL'} ${name}`); };
@@ -64,19 +64,23 @@ ok('stir done enables after turns', !(await page.locator('.mg-done').isDisabled(
 await page.locator('.mg-done').dispatchEvent('click');
 await page.waitForTimeout(900);
 
-// ---- BOIL: tap the pot area, then skip ----
+// ---- BOIL: set burner dial into the simmer band, hold ~6s ----
 await page.locator('.act-btn[data-act="boil"]').dispatchEvent('click');
 await page.waitForTimeout(400);
 ok('boil overlay opens', await page.locator('.mg-overlay').isVisible());
 const bb = await page.locator('.mg-canvas').boundingBox();
-for (let i = 0; i < 8; i++) {
-  await page.mouse.click(bb.x + bb.width * (0.3 + Math.random() * 0.4), bb.y + bb.height * 0.42);
-  await page.waitForTimeout(350);
-}
+const dialX = bb.x + bb.width * 0.8;
+const dialY0 = bb.y + bb.height * 0.18, dialY1 = bb.y + bb.height * 0.74;
+await page.mouse.move(dialX, dialY1 - 0.65 * (dialY1 - dialY0));
+await page.mouse.down();
+await page.waitForTimeout(250);
+await page.mouse.up(); // dial stays where you set it
+await page.waitForTimeout(6500);
 await shot(page, 'boil');
-await page.locator('.mg-skip').dispatchEvent('click');
-await page.waitForTimeout(400);
-ok('boil skip closes', !(await page.locator('.mg-overlay').count()));
+ok('boil done enables after simmer', !(await page.locator('.mg-done').isDisabled()));
+await page.locator('.mg-done').dispatchEvent('click');
+await page.waitForTimeout(900);
+ok('boil overlay closes', !(await page.locator('.mg-overlay').count()));
 
 // ---- COOK: lift in the golden zone (~4.5s in) ----
 await page.locator('.act-btn[data-act="cook"]').dispatchEvent('click');
