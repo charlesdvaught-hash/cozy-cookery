@@ -813,6 +813,7 @@ export class Particles {
   steam(pos) { this.spawn(this.soft, pos, { count: 1, spread: 0.2, up: 0.9, life: 1.3, size: 0.32, color: 0xffffff, grow: 2.2 }); }
   sparkles(pos) { this.spawn(this.spark, pos, { count: 10, spread: 0.5, up: 0.7, life: 0.7, size: 0.16, color: 0xffd93d, gravity: -1.2, grow: 0.6 }); }
   hearts(pos) { this.spawn(this.heart, pos, { count: 4, spread: 0.4, up: 0.9, life: 1.5, size: 0.22, color: 0xff6b81, grow: 1.2 }); }
+  burst(pos, color = 0xffd93d, count = 8) { this.spawn(this.spark, pos, { count, spread: 0.5, up: 0.8, life: 0.7, size: 0.16, color, gravity: -1.2, grow: 0.6 }); }
   poof(pos) { this.spawn(this.soft, pos, { count: 8, spread: 0.4, up: 0.5, life: 0.6, size: 0.3, color: 0x9a9a9a, grow: 2.0 }); }
 
   update(dt) {

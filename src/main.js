@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { INGREDIENTS, RECIPES, FRIENDS, evaluateDish } from './recipes.js';
-import { sfx } from './audio.js';
+import { sfx, initAudio, setMuted, isMuted } from './audio.js';
 import {
   buildKitchen,
   createChef,
@@ -108,11 +108,12 @@ function inviteFriend() {
   if (currentFriend?.mesh) scene.remove(currentFriend.mesh);
   const def = FRIENDS[Math.floor(Math.random() * FRIENDS.length)];
   const want = def.wants[Math.floor(Math.random() * def.wants.length)];
-  const mesh = createCustomer(def.palette);
-  mesh.position.set(0, 0, 1.35);
-  mesh.rotation.y = Math.PI;
-  scene.add(mesh);
-  currentFriend = { def, want, mesh };
+  const accs = ['bow', 'cap', 'flower'];
+  const rig = createCustomer({ body: def.palette.skin, belly: def.palette.shirt, acc: accs[FRIENDS.indexOf(def) % accs.length] });
+  rig.group.position.set(0, 0, 1.35);
+  rig.group.rotation.y = Math.PI;
+  scene.add(rig.group);
+  currentFriend = { def, want, mesh: rig.group };
   friendAvatarEl.textContent = def.emoji;
   friendNameEl.textContent = def.name;
   friendWantEl.textContent = `"${want.text}"`;
@@ -357,7 +358,7 @@ for (const [id, def] of Object.entries(INGREDIENTS)) {
 
 /* ---------------- UI Events ---------------- */
 $('play-btn').addEventListener('click', () => {
-  sfx.unlock();
+  initAudio();
   sfx.click();
   startScreen.classList.add('hidden');
   hud.classList.remove('hidden');
@@ -373,7 +374,7 @@ $('clear-btn').addEventListener('click', () => {
 });
 
 $('mute-btn').addEventListener('click', () => {
-  const muted = sfx.toggleMute();
+  setMuted(!isMuted()); const muted = isMuted();
   $('mute-btn').textContent = muted ? '🔇' : '🔊';
 });
 
@@ -432,10 +433,10 @@ function animate(now) {
   if (chefAnimTimer > 0) {
     chefAnimTimer -= dt;
     if (chefAnimType === 'chop') {
-      chef.rightArm.rotation.x = -0.8 + Math.sin(now * 0.03) * 0.6;
+      chef.armR.rotation.x = -0.8 + Math.sin(now * 0.03) * 0.6;
     }
   } else {
-    chef.rightArm.rotation.x = 0;
+    chef.armR.rotation.x = 0;
   }
 
   particles.update(dt);
