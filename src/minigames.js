@@ -652,7 +652,7 @@ function boilGame(ctx) {
       rr(g, px, py, pw, 14, 7); g.fill();
       g.fillStyle = '#6f9e57';
       rr(g, px + 2, py + 2, Math.max(4, (pw - 4) * Math.min(1, st.inZone / NEED)), 10, 5); g.fill();
-      g.font = '700 13px Fredoka, sans-serif';
+      g.font = '700 15px Fredoka, sans-serif';
       g.textAlign = 'center';
       g.fillStyle = '#8a6a4e';
       g.fillText(`gentle simmer ${Math.min(NEED, st.inZone).toFixed(1)}s / ${NEED}s`, pot.x, py + 34);
@@ -679,7 +679,7 @@ function boilGame(ctx) {
       g.beginPath(); g.arc(dial.x, knobY, 12, 0, Math.PI * 2); g.fill();
       g.fillStyle = '#e8684a';
       g.beginPath(); g.arc(dial.x, knobY, 6, 0, Math.PI * 2); g.fill();
-      g.font = '700 13px Fredoka, sans-serif';
+      g.font = '700 15px Fredoka, sans-serif';
       g.fillStyle = '#8a6a4e';
       g.fillText('🔥 burner', dial.x, dial.y1 + 26);
       g.fillText('boil over!', dial.x, dial.y0 - 12);
@@ -775,7 +775,7 @@ function cookGame(ctx) {
       rr(g, tx + tw * BAND[0], ty + 3, tw * (BAND[1] - BAND[0]), 20, 10); g.fill();
       g.fillStyle = '#c96a32';
       rr(g, tx + 3, ty + 3, Math.max(6, tw * st.t - 6), 20, 10); g.fill();
-      g.font = '700 13px Fredoka, sans-serif';
+      g.font = '700 15px Fredoka, sans-serif';
       g.textAlign = 'center';
       g.fillStyle = '#8a6a4e';
       g.fillText('pale', tx + tw * 0.14, ty + 44);
