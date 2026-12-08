@@ -1,11 +1,13 @@
 // Full-frame station minigames — the food reacts to how you actually play.
-// Chop: slice foods where you swipe. Stir: circle speed + steadiness scores you.
-// Boil: pop rising bubbles in time. Cook: lift the pan in the golden zone.
+// Chop & Stir render in real Three.js (knife strikes, tumbling slices,
+// swirling mixture). Boil & Cook are 2D canvas. Food colors always come
+// from the ingredients you actually picked — carrot broth ≠ beef stew.
+import * as THREE from 'three';
 import { INGREDIENTS } from './recipes.js';
 import { sfx } from './audio.js';
 
 const META = {
-  chop: { emoji: '🔪', title: 'Chop', hint: 'Swipe across a food to slice it. Straight, even cuts score best!' },
+  chop: { emoji: '🔪', title: 'Chop', hint: 'Swipe across a food to slice it — any direction works. Even slices score best!' },
   stir: { emoji: '🥣', title: 'Stir', hint: 'Circle the spoon around the bowl — smooth and steady wins.' },
   boil: { emoji: '🍲', title: 'Simmer', hint: 'Drag the dial to hold a gentle simmer — not too cool, not boiling over!' },
   cook: { emoji: '🍳', title: 'Cook', hint: 'Lift the pan when it turns golden — not pale, not burnt!' },
@@ -33,28 +35,37 @@ export function openMinigame(act, ingredientIds, { onDone, onSkip } = {}) {
   document.body.appendChild(overlay);
 
   const cv = overlay.querySelector('.mg-canvas');
-  const g = cv.getContext('2d');
   const hintEl = overlay.querySelector('.mg-hint');
   const doneBtn = overlay.querySelector('.mg-done');
-  const ctx = { cv, g, W: 0, H: 0, ings, hint: (t) => (hintEl.textContent = t) };
+  const ctx = {
+    cv, W: 0, H: 0, ings,
+    g: null, renderer: null, camera: null,
+    hint: (t) => (hintEl.textContent = t),
+  };
+
+  const game = GAMES[act](ctx); // each game claims ctx.g (2d) or ctx.renderer/ctx.camera (webgl)
 
   function fit() {
     const r = cv.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(1, Math.round(r.width * dpr));
-    const h = Math.max(1, Math.round(r.height * dpr));
-    if (cv.width === w && cv.height === h) return; // no-op: setting width clears the canvas and re-fires RO
-    cv.width = w;
-    cv.height = h;
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (ctx.W === r.width && ctx.H === r.height) return;
     ctx.W = r.width;
     ctx.H = r.height;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (ctx.renderer) {
+      ctx.renderer.setPixelRatio(dpr);
+      ctx.renderer.setSize(Math.round(r.width), Math.round(r.height), false);
+      ctx.camera.aspect = r.width / r.height;
+      ctx.camera.updateProjectionMatrix();
+    } else {
+      cv.width = Math.max(1, Math.round(r.width * dpr));
+      cv.height = Math.max(1, Math.round(r.height * dpr));
+      ctx.g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
   }
   fit();
   const ro = new ResizeObserver(fit);
   ro.observe(cv);
 
-  const game = GAMES[act](ctx);
   const p = { down: false, x: 0, y: 0 };
   const pos = (e) => {
     const r = cv.getBoundingClientRect();
@@ -78,6 +89,7 @@ export function openMinigame(act, ingredientIds, { onDone, onSkip } = {}) {
   function cleanup() {
     cancelAnimationFrame(raf);
     ro.disconnect();
+    ctx.renderer?.dispose();
     overlay.remove();
   }
   doneBtn.addEventListener('click', () => game.complete?.());
@@ -97,140 +109,327 @@ export function openMinigame(act, ingredientIds, { onDone, onSkip } = {}) {
   return { close: cleanup };
 }
 
-/* ============================== CHOP ============================== */
+/* ============================ CHOP (3D) ============================ */
 function chopGame(ctx) {
-  const { g, ings } = ctx;
+  const renderer = new THREE.WebGLRenderer({ canvas: ctx.cv, antialias: true });
+  renderer.shadowMap.enabled = true;
+  ctx.renderer = renderer;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xf2e4c8);
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
+  camera.position.set(0, 5.6, 7.2);
+  camera.lookAt(0, 0, 0.2);
+  ctx.camera = camera;
+  scene.add(new THREE.HemisphereLight(0xfff5e0, 0x8a6a4e, 1.0));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.15);
+  sun.position.set(4, 9, 5);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  scene.add(sun);
+
+  const board = new THREE.Mesh(
+    new THREE.BoxGeometry(10, 0.3, 6.2),
+    new THREE.MeshStandardMaterial({ color: 0xe0b983, roughness: 0.85 })
+  );
+  board.position.y = -0.15;
+  board.receiveShadow = true;
+  scene.add(board);
+
+  const LOG = 3.8, RAD = 0.42;
+  const ray = new THREE.Raycaster();
+  const pv = new THREE.Vector2();
+  const toBoard = (px, py, y = 0) => {
+    pv.set((px / ctx.W) * 2 - 1, -(py / ctx.H) * 2 + 1);
+    ray.setFromCamera(pv, camera);
+    const t = (y - ray.ray.origin.y) / ray.ray.direction.y;
+    return { x: ray.ray.origin.x + ray.ray.direction.x * t, z: ray.ray.origin.z + ray.ray.direction.z * t };
+  };
+
+  // one log per ingredient, colored by it
   const foods = [];
-  let stroke = null;
+  const n = ctx.ings.length;
+  ctx.ings.forEach((ing, i) => {
+    const z = (i - (n - 1) / 2) * 1.45;
+    const food = { ing, z, pieces: [], group: new THREE.Group() };
+    food.pieces.push({ a: 0, b: 1, offX: 0, vx: 0, tumble: 0, tipDir: 1, tipTarget: 0 });
+    food.pieces.forEach((pc) => { pc.mesh = pieceMesh(food, pc); food.group.add(pc.mesh); });
+    scene.add(food.group);
+    const spr = emojiSprite(ing.emoji);
+    spr.position.set(0, 1.5, z);
+    scene.add(spr);
+    foods.push(food);
+  });
 
-  function layout() {
-    const { W, H } = ctx;
-    const old = foods.slice();
-    foods.length = 0;
-    const n = ings.length;
-    const gap = W / (n + 1);
-    ings.forEach((ing, i) => {
-      const prev = old[i];
-      foods[i] = {
-        ing, x: gap * (i + 1), y: H * 0.52,
-        w: Math.min(120, W / (n + 1) * 0.72), h: Math.min(180, H * 0.4),
-        cuts: prev?.cuts || [], scores: prev?.scores || [], flash: prev?.flash || 0, done: false,
-      };
-    });
+  function pieceMesh(food, pc) {
+    const len = (pc.b - pc.a) * LOG;
+    const geo = new THREE.CylinderGeometry(RAD, RAD, len, 22);
+    geo.rotateZ(Math.PI / 2); // lie along X
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: food.ing.color, roughness: 0.6 }));
+    m.castShadow = true;
+    m.position.set(((pc.a + pc.b) / 2 - 0.5) * LOG + pc.offX, RAD, food.z);
+    return m;
   }
-  layout();
 
-  function tryCut(pts) {
-    const a = pts[0], b = pts[pts.length - 1];
-    const dx = b.x - a.x, dy = b.y - a.y;
-    if (Math.abs(dx) < 48 || Math.abs(dy) > Math.abs(dx) * 0.55) return;
-    const midX = (a.x + b.x) / 2, midY = (a.y + b.y) / 2;
-    for (const f of foods) {
-      if (f.cuts.length >= 5) continue;
-      if (midX > f.x - f.w * 0.6 && midX < f.x + f.w * 0.6 && midY > f.y - f.h * 0.55 && midY < f.y + f.h * 0.55) {
-        const pos = Math.min(0.88, Math.max(0.12, (midY - (f.y - f.h / 2)) / f.h));
-        if (f.cuts.some((c) => Math.abs(c - pos) < 0.14)) continue; // too close to an existing cut
-        f.cuts.push(pos);
-        f.flash = 1;
-        sfx.chop();
-        f.scores.push(Math.max(0, 1 - Math.abs(Math.atan2(dy, dx)) / 0.5));
-      }
+  // knife: blade + handle, parked on the board until you swipe
+  const knife = new THREE.Group();
+  const blade = new THREE.Mesh(
+    new THREE.BoxGeometry(0.07, 1.3, 0.55),
+    new THREE.MeshStandardMaterial({ color: 0xdfe4ea, metalness: 0.75, roughness: 0.25 })
+  );
+  blade.position.y = -0.3;
+  const handle = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.09, 0.09, 0.62, 12),
+    new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.8 })
+  );
+  handle.position.y = 0.68;
+  knife.add(blade, handle);
+  knife.traverse((o) => (o.castShadow = true));
+  knife.position.set(3.6, 0.9, 2.2);
+  knife.rotation.z = -0.9;
+  scene.add(knife);
+  const knifePos = new THREE.Vector3().copy(knife.position);
+  let knifeYaw = -0.9, strike = 0; // strike: 0 idle → 1 blade down
+
+  // little juice bits on each cut
+  const bits = [];
+  function burstAt(x, z, color) {
+    for (let i = 0; i < 10; i++) {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 6), new THREE.MeshBasicMaterial({ color }));
+      m.position.set(x, 0.5, z);
+      m.userData.v = new THREE.Vector3((Math.random() - 0.5) * 3, 1.5 + Math.random() * 2, (Math.random() - 0.5) * 3);
+      m.userData.life = 0.7;
+      scene.add(m);
+      bits.push(m);
     }
   }
+
+  // split the piece containing xNorm (0..1 along the log); the cut-off side tumbles
+  function slice(food, xNorm, dirX) {
+    const idx = food.pieces.findIndex((pc) => xNorm > pc.a + 0.03 && xNorm < pc.b - 0.03);
+    if (idx < 0) return false;
+    const p = food.pieces[idx];
+    const left = { a: p.a, b: xNorm, offX: p.offX - 0.1, vx: -0.9, tumble: 0, tipDir: -1, tipTarget: 0 };
+    const right = { a: xNorm, b: p.b, offX: p.offX + 0.1, vx: 0.9, tumble: 0, tipDir: 1, tipTarget: 0 };
+    // the shorter piece tips over onto its face (only if it's coin-sized)
+    const coin = (xNorm - p.a) < (p.b - xNorm) ? left : right;
+    if ((coin.b - coin.a) * LOG < 1.0) coin.tipTarget = 1; else coin.tipTarget = 0.16;
+    left.mesh = pieceMesh(food, left);
+    right.mesh = pieceMesh(food, right);
+    food.group.remove(p.mesh);
+    p.mesh.geometry.dispose();
+    food.group.add(left.mesh, right.mesh);
+    food.pieces.splice(idx, 1, left, right);
+    return true;
+  }
+
+  let stroke = null;
+  const st = { cutScores: [] };
+
   return {
-    down(p) { stroke = [{ x: p.x, y: p.y }]; },
-    move(p) { if (stroke) stroke.push({ x: p.x, y: p.y }); },
+    down(p) { stroke = { pts: [{ x: p.x, y: p.y }] }; },
+    move(p) { if (stroke) stroke.pts.push({ x: p.x, y: p.y }); },
     up() {
-      if (stroke && stroke.length > 1) tryCut(stroke);
+      if (!stroke || stroke.pts.length < 2) { stroke = null; return; }
+      const a = toBoard(stroke.pts[0].x, stroke.pts[0].y);
+      const b = toBoard(stroke.pts[stroke.pts.length - 1].x, stroke.pts[stroke.pts.length - 1].y);
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      strike = 0.0001; // start the downward strike even on a miss
+      knifeYaw = -Math.atan2(b.z - a.z, b.x - a.x) + Math.PI / 2;
+      if (len > 0.7) {
+        for (const food of foods) {
+          // where does the swipe cross this food's row? (any direction of cut)
+          const dz = b.z - a.z, dx = b.x - a.x;
+          let xAt = null;
+          if (Math.abs(dz) > Math.abs(dx) * 0.5) {
+            // steep/diagonal: solve where the stroke crosses the food's z-line
+            const u = (food.z - a.z) / dz;
+            if (u > -0.15 && u < 1.15) xAt = a.x + u * dx;
+          } else {
+            // mostly horizontal: cut under the midpoint if the swipe passed this row
+            const zNear = Math.min(Math.abs(a.z - food.z), Math.abs(b.z - food.z), Math.abs((a.z + b.z) / 2 - food.z));
+            if (zNear < RAD * 2.4) xAt = (a.x + b.x) / 2;
+          }
+          if (xAt === null || Math.abs(xAt) > LOG / 2 + 0.2) continue;
+          const xNorm = Math.min(0.9, Math.max(0.1, xAt / LOG + 0.5));
+          if (slice(food, xNorm, Math.sign(b.x - a.x) || 1)) {
+            sfx.chop();
+            burstAt(xAt, food.z, food.ing.color);
+            st.cutScores.push(1); // every accepted cut counts; evenness scored at finish
+          }
+        }
+      }
       stroke = null;
-      const cutAll = foods.every((f) => f.cuts.length >= 1);
-      const total = foods.reduce((s, f) => s + f.cuts.length, 0);
-      if (cutAll && total >= 3) this.enableDone(true);
+      const allCut = foods.every((f) => f.pieces.length >= 2);
+      const total = foods.reduce((s, f) => s + f.pieces.length - 1, 0);
+      if (allCut && total >= 3) this.enableDone(true);
     },
     complete() {
-      const all = foods.flatMap((f) => f.scores);
-      const align = all.length ? all.reduce((s, v) => s + v, 0) / all.length : 0.5;
-      this.finish(62 + 38 * align);
+      // even slices score best
+      const lens = foods.flatMap((f) => f.pieces.map((p) => p.b - p.a));
+      const mean = lens.reduce((s, v) => s + v, 0) / lens.length;
+      const sd = Math.sqrt(lens.reduce((s, v) => s + (v - mean) ** 2, 0) / lens.length);
+      this.finish(Math.min(100, 64 + 36 * Math.max(0, 1 - (sd / mean) * 1.5)));
     },
     draw(t, dt) {
-      layout();
-      const { W, H } = ctx;
-      // board
-      g.fillStyle = '#e8cf9f';
-      rr(g, W * 0.06, H * 0.16, W * 0.88, H * 0.7, 26);
-      g.fill();
-      g.fillStyle = '#f4e2b8';
-      rr(g, W * 0.06 + 10, H * 0.16 + 10, W * 0.88 - 20, H * 0.7 - 20, 20);
-      g.fill();
+      // knife: hover follows stroke, strikes down on release
+      if (stroke && stroke.pts.length) {
+        const tip = stroke.pts[stroke.pts.length - 1];
+        const w = toBoard(tip.x, tip.y);
+        knifePos.set(w.x, 1.7, w.z);
+        if (stroke.pts.length > 1) {
+          const s0 = toBoard(stroke.pts[0].x, stroke.pts[0].y);
+          knifeYaw = -Math.atan2(w.z - s0.z, w.x - s0.x) + Math.PI / 2;
+        }
+      }
+      if (strike > 0) {
+        strike = Math.min(1, strike + dt * 7);
+        const k = Math.sin(Math.min(1, strike) * Math.PI);
+        knife.position.y = knifePos.y - k * 1.05; // dip to the board and rebound
+        if (strike >= 1) strike = 0;
+      } else {
+        knife.position.y += (knifePos.y - knife.position.y) * Math.min(1, dt * 14);
+      }
+      const leanTarget = strike > 0 || stroke ? -0.1 : -0.9;
+      knife.rotation.z += (leanTarget - knife.rotation.z) * Math.min(1, dt * 8);
+      knife.position.x += (knifePos.x - knife.position.x) * Math.min(1, dt * 14);
+      knife.position.z += (knifePos.z - knife.position.z) * Math.min(1, dt * 14);
+      knife.rotation.y += (knifeYaw - knife.rotation.y) * Math.min(1, dt * 12);
 
-      for (const f of foods) {
-        f.flash = Math.max(0, f.flash - dt * 3);
-        const bounds = [0, ...f.cuts.slice().sort((m, n) => m - n), 1];
-        // draw each segment of the food, nudged apart at the cuts
-        for (let i = 0; i < bounds.length - 1; i++) {
-          const y0 = f.y - f.h / 2 + bounds[i] * f.h + (i > 0 ? 4 : 0);
-          const y1 = f.y - f.h / 2 + bounds[i + 1] * f.h - (i < bounds.length - 2 ? 4 : 0);
-          const ox = (i % 2 === 0 ? -1 : 1) * Math.min(4, f.cuts.length * 2) * (i > 0 && i < bounds.length - 2 ? 1 : 0.4);
-          g.save();
-          g.beginPath();
-          g.rect(f.x - f.w / 2 - 8 + ox, y0, f.w + 16, y1 - y0);
-          g.clip();
-          g.fillStyle = css(f.ing.color);
-          g.beginPath();
-          g.ellipse(f.x + ox, f.y, f.w / 2, f.h / 2, 0, 0, Math.PI * 2);
-          g.fill();
-          // cut face highlight
-          g.fillStyle = 'rgba(255,255,255,0.35)';
-          if (i > 0) g.fillRect(f.x - f.w / 2 + ox, y0 - 1, f.w, 2);
-          g.restore();
+      // pieces: ease apart, tumble coins onto their faces
+      for (const food of foods) {
+        for (const pc of food.pieces) {
+          pc.offX += pc.vx * dt;
+          pc.vx *= Math.max(0, 1 - dt * 7);
+          pc.offX = Math.max(-0.4, Math.min(0.4, pc.offX));
+          pc.tumble += (pc.tipTarget - pc.tumble) * Math.min(1, dt * 7);
+          const len = (pc.b - pc.a) * LOG;
+          pc.mesh.position.x = ((pc.a + pc.b) / 2 - 0.5) * LOG + pc.offX;
+          pc.mesh.position.y = RAD + pc.tumble * (len / 2 - RAD * 0.4);
+          pc.mesh.rotation.z = pc.tumble * pc.tipDir * 1.5;
         }
-        // fresh cut flash
-        if (f.flash > 0) {
-          g.fillStyle = `rgba(255,255,255,${f.flash * 0.5})`;
-          g.beginPath();
-          g.ellipse(f.x, f.y, f.w / 2 + 6, f.h / 2 + 6, 0, 0, Math.PI * 2);
-          g.fill();
-        }
-        // emoji label + cut dots
-        g.font = '26px sans-serif';
-        g.textAlign = 'center';
-        g.fillText(f.ing.emoji, f.x, f.y - f.h / 2 - 16);
-        g.font = '600 12px Fredoka, sans-serif';
-        g.fillStyle = '#8a6a4e';
-        g.fillText(f.cuts.length ? `${f.cuts.length} cut${f.cuts.length > 1 ? 's' : ''}` : 'swipe to slice', f.x, f.y + f.h / 2 + 22);
       }
-      // live stroke trail
-      if (stroke && stroke.length > 1) {
-        g.strokeStyle = 'rgba(255,255,255,0.9)';
-        g.lineWidth = 5;
-        g.lineCap = 'round';
-        g.beginPath();
-        g.moveTo(stroke[0].x, stroke[0].y);
-        for (const s of stroke) g.lineTo(s.x, s.y);
-        g.stroke();
+      // juice bits
+      for (const m of bits) {
+        m.userData.v.y -= 9 * dt;
+        m.position.addScaledVector(m.userData.v, dt);
+        m.userData.life -= dt;
+        if (m.position.y < 0.05) { m.position.y = 0.05; m.userData.v.set(0, 0, 0); }
       }
+      for (let i = bits.length - 1; i >= 0; i--) {
+        if (bits[i].userData.life <= 0) { scene.remove(bits[i]); bits.splice(i, 1); }
+      }
+      ctx.renderer.render(scene, camera);
     },
   };
 }
 
-/* ============================== STIR ============================== */
+/* ============================ STIR (3D) ============================ */
 function stirGame(ctx) {
-  const { g } = ctx;
-  const st = { lastA: null, lastT: 0, dir: 0, turns: 0, radT: 0, radN: 0, spdT: 0, spdN: 0, pts: [], splashes: [], phase: 0 };
-  let cx = 0, cy = 0, R = 0;
+  const renderer = new THREE.WebGLRenderer({ canvas: ctx.cv, antialias: true });
+  renderer.shadowMap.enabled = true;
+  ctx.renderer = renderer;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xf2e4c8);
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+  camera.position.set(0, 4.8, 5.4);
+  camera.lookAt(0, 0.7, 0);
+  ctx.camera = camera;
+  scene.add(new THREE.HemisphereLight(0xfff5e0, 0x8a6a4e, 1.0));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.1);
+  sun.position.set(3, 8, 4);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  scene.add(sun);
 
-  function center() { cx = ctx.W / 2; cy = ctx.H * 0.5; R = Math.min(ctx.W, ctx.H) * 0.27; }
-  center();
+  const table = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.6, 3.6, 0.25, 48),
+    new THREE.MeshStandardMaterial({ color: 0xe0b983, roughness: 0.9 })
+  );
+  table.position.y = -0.13;
+  table.receiveShadow = true;
+  scene.add(table);
+
+  // ceramic bowl (lathe-turned)
+  const profile = [
+    new THREE.Vector2(0.3, 0), new THREE.Vector2(1.0, 0.1), new THREE.Vector2(1.42, 0.55),
+    new THREE.Vector2(1.58, 1.15), new THREE.Vector2(1.5, 1.3), new THREE.Vector2(1.34, 1.28),
+  ];
+  const bowl = new THREE.Mesh(
+    new THREE.LatheGeometry(profile, 48),
+    new THREE.MeshStandardMaterial({ color: 0xcf8a63, roughness: 0.65, side: THREE.DoubleSide })
+  );
+  bowl.castShadow = true;
+  scene.add(bowl);
+
+  // mixture colored from the actual ingredients
+  const mixCol = blendHex(ctx.ings);
+  const LIQ_Y = 1.05;
+  const mixt = new THREE.Mesh(
+    new THREE.CircleGeometry(1.3, 44),
+    new THREE.MeshStandardMaterial({ color: mixCol, roughness: 0.5 })
+  );
+  mixt.rotation.x = -Math.PI / 2;
+  mixt.position.y = LIQ_Y;
+  scene.add(mixt);
+
+  // swirl streaks riding the surface — rotate with your motion
+  const swirl = new THREE.Group();
+  swirl.position.y = LIQ_Y + 0.02;
+  const streakMat = new THREE.MeshStandardMaterial({ color: mixInt(mixCol, 0xfff4d6, 0.55), roughness: 0.6 });
+  for (let k = 0; k < 3; k++) {
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.05, 8, 32, Math.PI * 1.1), streakMat);
+    arc.rotation.x = Math.PI / 2;
+    arc.rotation.z = (k * Math.PI * 2) / 3;
+    swirl.add(arc);
+  }
+  scene.add(swirl);
+
+  // spoon follows your finger
+  const spoon = new THREE.Group();
+  const shandle = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.9, 10), new THREE.MeshStandardMaterial({ color: 0x9a7a52, roughness: 0.8 }));
+  const shead = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 14), new THREE.MeshStandardMaterial({ color: 0xb08c60, roughness: 0.7 }));
+  shead.scale.set(1, 0.7, 1.3);
+  shead.position.y = -0.95;
+  spoon.add(shandle, shead);
+  spoon.traverse((o) => (o.castShadow = true));
+  spoon.position.set(0, 2, -1.1);
+  scene.add(spoon);
+  const spoonTip = new THREE.Vector3(0, LIQ_Y, -1.1);
+
+  // splash droplets
+  const drops = [];
+  function splashAt(x, z) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), new THREE.MeshBasicMaterial({ color: mixCol }));
+    m.position.set(x, LIQ_Y + 0.1, z);
+    const r = Math.hypot(x, z) || 1;
+    m.userData.v = new THREE.Vector3((x / r) * (1.5 + Math.random()), 1.6 + Math.random(), (z / r) * (1.5 + Math.random()));
+    m.userData.life = 0.8;
+    scene.add(m);
+    drops.push(m);
+  }
+
+  const ray = new THREE.Raycaster();
+  const pv = new THREE.Vector2();
+  const toLiquid = (px, py) => {
+    pv.set((px / ctx.W) * 2 - 1, -(py / ctx.H) * 2 + 1);
+    ray.setFromCamera(pv, camera);
+    const t = (LIQ_Y - ray.ray.origin.y) / ray.ray.direction.y;
+    return { x: ray.ray.origin.x + ray.ray.direction.x * t, z: ray.ray.origin.z + ray.ray.direction.z * t };
+  };
+
+  const st = { lastA: null, lastT: 0, dir: 0, turns: 0, radT: 0, radN: 0, spdT: 0, spdN: 0, phase: 0, hintT: 0 };
+  const R = 1.0;
 
   return {
     down(p) {
-      const r = Math.hypot(p.x - cx, p.y - cy);
-      if (r > R * 0.35 && r < R * 1.7) { st.lastA = Math.atan2(p.y - cy, p.x - cx); st.lastT = performance.now(); st.dir = 0; }
+      const w = toLiquid(p.x, p.y);
+      const r = Math.hypot(w.x, w.z);
+      if (r > 0.35 && r < 1.8) { st.lastA = Math.atan2(w.z, w.x); st.lastT = performance.now(); st.dir = 0; }
     },
     move(p) {
       if (st.lastA === null) return;
-      const dx = p.x - cx, dy = p.y - cy;
-      const r = Math.hypot(dx, dy), a = Math.atan2(dy, dx), now = performance.now();
+      const w = toLiquid(p.x, p.y);
+      const r = Math.hypot(w.x, w.z), a = Math.atan2(w.z, w.x), now = performance.now();
       let da = a - st.lastA;
       if (da > Math.PI) da -= Math.PI * 2;
       if (da < -Math.PI) da += Math.PI * 2;
@@ -243,14 +442,11 @@ function stirGame(ctx) {
         if (Math.abs(da) > 0.015) {
           st.radT += Math.abs(r - R); st.radN++;
           st.spdT += speed; st.spdN++;
-          if (speed > 6 && st.splashes.length < 40) {
-            st.splashes.push({ x: p.x, y: p.y, vx: dx / r * 140, vy: dy / r * 140 - 60, life: 0.5 });
-          }
+          if (speed > 5.5 && drops.length < 40) splashAt(w.x, w.z);
         }
       }
       st.lastA = a; st.lastT = now;
-      st.pts.push({ x: p.x, y: p.y });
-      if (st.pts.length > 90) st.pts.shift();
+      spoonTip.set(w.x, LIQ_Y, w.z);
       if (st.turns >= 1.5) this.enableDone(true);
     },
     up() { st.lastA = null; },
@@ -258,71 +454,39 @@ function stirGame(ctx) {
       const avgSpeed = st.spdN ? st.spdT / st.spdN : 2.2;
       const avgRad = st.radN ? st.radT / st.radN : 0;
       const pace = Math.max(45, 100 - Math.abs(avgSpeed - 2.4) * 18);
-      const path = Math.max(50, 100 - avgRad * 0.7);
+      const path = Math.max(50, 100 - avgRad * 70);
       this.finish(pace * 0.55 + path * 0.45);
     },
     draw(t, dt) {
-      const { W, H } = ctx;
-      center();
-      // bowl
-      g.fillStyle = '#8f7250';
-      g.beginPath(); g.ellipse(cx, cy + R * 0.14, R * 1.5, R * 1.18, 0, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#e8d5b5';
-      g.beginPath(); g.ellipse(cx, cy, R * 1.42, R * 1.05, 0, 0, Math.PI * 2); g.fill();
-      // mixture — deepens in color as it comes together
-      const prog = Math.min(1, st.turns / 1.5);
-      g.fillStyle = mixCss(0xcdb783, 0xb59a55, prog);
-      g.beginPath(); g.ellipse(cx, cy, R * 1.18, R * 0.85, 0, 0, Math.PI * 2); g.fill();
-      // swirl streaks rotate with your motion
-      g.strokeStyle = 'rgba(255,244,214,0.75)';
-      g.lineWidth = 6;
-      g.lineCap = 'round';
-      for (let k = 0; k < 3; k++) {
-        const a0 = st.phase + (k * Math.PI * 2) / 3;
-        g.beginPath();
-        g.ellipse(cx, cy, R * 0.8, R * 0.56, 0, a0, a0 + 1.4);
-        g.stroke();
+      swirl.rotation.y = -st.phase;
+      mixt.position.y = LIQ_Y + Math.sin(t * 2.2) * 0.008;
+      // spoon: head chases the finger point, handle leans up-and-out
+      spoon.position.lerp(new THREE.Vector3(spoonTip.x, LIQ_Y + 0.12, spoonTip.z), Math.min(1, dt * 14));
+      const lean = new THREE.Vector3(spoonTip.x * 1.9, LIQ_Y + 2.4, spoonTip.z * 1.9).sub(spoon.position).normalize();
+      spoon.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), lean);
+      for (const m of drops) {
+        m.userData.v.y -= 8 * dt;
+        m.position.addScaledVector(m.userData.v, dt);
+        m.userData.life -= dt;
       }
-      // guide ring + progress arc
-      g.strokeStyle = 'rgba(255,255,255,0.5)';
-      g.lineWidth = 2;
-      g.setLineDash([4, 8]);
-      g.beginPath(); g.ellipse(cx, cy, R, R * 0.72, 0, 0, Math.PI * 2); g.stroke();
-      g.setLineDash([]);
-      g.strokeStyle = '#6f9e57';
-      g.lineWidth = 7;
-      g.beginPath(); g.ellipse(cx, cy, R * 1.42, R * 1.05, 0, -Math.PI / 2, -Math.PI / 2 + prog * Math.PI * 2); g.stroke();
-      // splash drops when you whip too fast
-      for (const s of st.splashes) {
-        s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 320 * dt; s.life -= dt;
-        if (s.life > 0) { g.fillStyle = `rgba(205,183,131,${Math.min(1, s.life * 2)})`; g.beginPath(); g.arc(s.x, s.y, 4, 0, Math.PI * 2); g.fill(); }
+      for (let i = drops.length - 1; i >= 0; i--) {
+        if (drops[i].userData.life <= 0 || drops[i].position.y < 0) { scene.remove(drops[i]); drops.splice(i, 1); }
       }
-      st.splashes = st.splashes.filter((s) => s.life > 0);
-      // trail + spoon at fingertip
-      if (st.pts.length > 1) {
-        g.strokeStyle = 'rgba(255,255,255,0.55)';
-        g.lineWidth = 4;
-        g.beginPath(); g.moveTo(st.pts[0].x, st.pts[0].y);
-        for (const q of st.pts) g.lineTo(q.x, q.y);
-        g.stroke();
+      st.hintT -= dt;
+      if (st.hintT <= 0) {
+        st.hintT = 0.35;
+        const pct = Math.min(100, Math.round((st.turns / 1.5) * 100));
+        ctx.hint(st.spdN && st.spdT / st.spdN > 6 ? 'Slower… you\'re splashing!' : `${pct}% mixed — smooth and steady wins.`);
       }
-      const last = st.pts[st.pts.length - 1] || { x: cx, y: cy - R };
-      g.strokeStyle = '#9a7a52'; g.lineWidth = 8;
-      g.beginPath(); g.moveTo(last.x + 26, last.y + 40); g.lineTo(last.x, last.y); g.stroke();
-      g.fillStyle = '#b08c60';
-      g.beginPath(); g.ellipse(last.x, last.y, 9, 13, 0.4, 0, Math.PI * 2); g.fill();
-      // % label
-      g.font = '700 16px Fredoka, sans-serif';
-      g.textAlign = 'center';
-      g.fillStyle = '#6a5238';
-      g.fillText(`${Math.min(100, Math.round(prog * 100))}% mixed`, cx, cy + R * 1.45);
+      ctx.renderer.render(scene, camera);
     },
   };
 }
 
 /* ============================== BOIL (simmer control) ============================== */
 function boilGame(ctx) {
-  const { g } = ctx;
+  const g = (ctx.g = ctx.cv.getContext('2d'));
+  const base = blendHex(ctx.ings); // liquid color comes from your ingredients
   const st = { heat: 0.45, temp: 0.15, inZone: 0, elapsed: 0, scorch: 0, dragging: false, bubbles: [], splashes: [], nextBub: 0 };
   const BAND = [0.55, 0.8];   // gentle simmer zone
   const NEED = 4;             // seconds held in-zone to finish
@@ -369,14 +533,11 @@ function boilGame(ctx) {
       g.fill();
       g.fillStyle = '#79836f';
       g.beginPath(); g.ellipse(pot.x, pot.y - pot.h * 0.1, pot.w / 2, pot.h * 0.16, 0, 0, Math.PI * 2); g.fill();
-      // liquid: cool blue → simmering jade → scorched murk
-      const lq = st.temp < BAND[0]
-        ? mixCss(0x7fb3c9, 0x74b89b, st.temp / BAND[0])
-        : st.temp <= 0.93
-          ? mixCss(0x74b89b, 0x9a9558, (st.temp - BAND[0]) / (0.93 - BAND[0]))
-          : mixCss(0x9a9558, 0x6e5238, Math.min(1, (st.temp - 0.93) / 0.12));
-      g.fillStyle = lq;
+      // liquid: your ingredients' color, paling when cool, scorching dark
+      const scorchAmt = Math.min(1, Math.max(0, (st.temp - 0.9) / 0.15));
+      const lq = mixCss(mixCss(base, 0xffffff, 0.16), 0x6e5238, scorchAmt);
       const slosh = st.temp > BAND[1] ? Math.sin(t * 12) * (st.temp - BAND[1]) * 14 : 0;
+      g.fillStyle = lq;
       g.beginPath(); g.ellipse(pot.x, pot.y - pot.h * 0.08 + slosh * 0.3, pot.w * 0.44, pot.h * 0.11 + slosh * 0.2, 0, 0, Math.PI * 2); g.fill();
       // bubbles: purely visual, intensity follows temperature
       st.nextBub -= dt;
@@ -387,7 +548,7 @@ function boilGame(ctx) {
       for (const b of st.bubbles) {
         b.y -= dt * (14 + st.temp * 40); b.life -= dt;
         if (b.life > 0) {
-          g.fillStyle = `rgba(230,245,250,${Math.min(0.7, b.life)})`;
+          g.fillStyle = `rgba(255,255,255,${Math.min(0.7, b.life)})`;
           g.beginPath(); g.arc(b.x, b.y, b.r, 0, Math.PI * 2); g.fill();
         }
       }
@@ -435,7 +596,7 @@ function boilGame(ctx) {
       g.font = '700 13px Fredoka, sans-serif';
       g.textAlign = 'center';
       g.fillStyle = '#8a6a4e';
-      g.fillText(`gentle simmer ${Math.min(NEED, st.inZone).toFixed(1)}s / ${NEED}s`, pot.x, py + 32);
+      g.fillText(`gentle simmer ${Math.min(NEED, st.inZone).toFixed(1)}s / ${NEED}s`, pot.x, py + 34);
 
       // ---- burner dial ----
       const dw = 26;
@@ -472,7 +633,8 @@ function boilGame(ctx) {
 
 /* ============================== COOK ============================== */
 function cookGame(ctx) {
-  const { g } = ctx;
+  const g = (ctx.g = ctx.cv.getContext('2d'));
+  const base = blendHex(ctx.ings); // what you picked colors what you fry
   const st = { t: 0, lifted: false };
   const BAND = [0.6, 0.84]; // golden zone
   const RATE = 1 / 7;       // 0→1 in ~7s
@@ -505,12 +667,15 @@ function cookGame(ctx) {
       g.fill();
       g.fillStyle = '#596154';
       g.beginPath(); g.ellipse(cx, cy, panW * 0.4, panH * 0.36, 0, 0, Math.PI * 2); g.fill();
-      // toast darkens with time: pale → golden → burnt
-      const col = st.t < BAND[0]
-        ? mixCss(0xf0dfa8, 0xd9b070, st.t / BAND[0])
+      // food darkens with time: your ingredient color → golden → burnt
+      const raw = mixInt(base, 0xfff2d0, 0.4);
+      const golden = mixInt(base, 0xc07a34, 0.55);
+      const colI = st.t < BAND[0]
+        ? mixInt(raw, golden, st.t / BAND[0])
         : st.t < BAND[1]
-          ? mixCss(0xd9b070, 0xc07a34, (st.t - BAND[0]) / (BAND[1] - BAND[0]))
-          : mixCss(0xc07a34, 0x4e2c18, Math.min(1, (st.t - BAND[1]) / (1 - BAND[1])));
+          ? mixInt(golden, 0x8a5426, (st.t - BAND[0]) / (BAND[1] - BAND[0]))
+          : mixInt(0x8a5426, 0x4e2c18, Math.min(1, (st.t - BAND[1]) / (1 - BAND[1])));
+      const col = css(colI);
       g.fillStyle = col;
       rr(g, cx - panW * 0.17, cy - panH * 0.3, panW * 0.34, panH * 0.6, 14);
       g.fill();
@@ -574,8 +739,27 @@ function rr(g, x, y, w, h, r) {
   g.closePath();
 }
 function css(hex) { return '#' + hex.toString(16).padStart(6, '0'); }
-function mixCss(a, b, t) {
+function mixInt(a, b, t) {
   const ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
   const br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
-  return `rgb(${Math.round(ar + (br - ar) * t)},${Math.round(ag + (bg - ag) * t)},${Math.round(ab + (bb - ab) * t)})`;
+  return (Math.round(ar + (br - ar) * t) << 16) | (Math.round(ag + (bg - ag) * t) << 8) | Math.round(ab + (bb - ab) * t);
+}
+function mixCss(a, b, t) { return css(mixInt(a, b, t)); }
+function blendHex(ings) {
+  if (!ings.length) return 0xcdb783;
+  let r = 0, g = 0, b = 0;
+  for (const i of ings) { r += (i.color >> 16) & 255; g += (i.color >> 8) & 255; b += i.color & 255; }
+  return (Math.round(r / ings.length) << 16) | (Math.round(g / ings.length) << 8) | Math.round(b / ings.length);
+}
+function emojiSprite(emoji) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 72;
+  const g2 = c.getContext('2d');
+  g2.font = '56px sans-serif';
+  g2.textAlign = 'center';
+  g2.textBaseline = 'middle';
+  g2.fillText(emoji, 36, 40);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true }));
+  sp.scale.set(1.1, 1.1, 1);
+  return sp;
 }

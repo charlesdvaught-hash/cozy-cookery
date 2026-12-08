@@ -30,12 +30,13 @@ ok('chop overlay opens', await page.locator('.mg-overlay').isVisible());
 ok('done starts disabled', await page.locator('.mg-done').isDisabled());
 const box = await page.locator('.mg-canvas').boundingBox();
 const cx = box.x + box.width / 2, cy = box.y + box.height * 0.52;
-for (const dy of [-32, 0, 32]) {
-  await page.mouse.move(cx - 80, cy + dy);
+// three swipes across the log at different x positions → 3 cuts
+for (const off of [-50, 0, 50]) {
+  await page.mouse.move(cx + off - 70, cy);
   await page.mouse.down();
-  await page.mouse.move(cx + 80, cy + dy - 6, { steps: 6 });
+  await page.mouse.move(cx + off + 70, cy - 6, { steps: 6 });
   await page.mouse.up();
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(200);
 }
 await shot(page, 'chop');
 ok('chop done enables after cuts', !(await page.locator('.mg-done').isDisabled()));
@@ -49,13 +50,13 @@ await page.locator('.act-btn[data-act="stir"]').dispatchEvent('click');
 await page.waitForTimeout(400);
 ok('stir overlay opens', await page.locator('.mg-overlay').isVisible());
 const sb = await page.locator('.mg-canvas').boundingBox();
-const scx = sb.x + sb.width / 2, scy = sb.y + sb.height * 0.5;
-const R = Math.min(sb.width, sb.height) * 0.27;
-await page.mouse.move(scx + R, scy);
+const scx = sb.x + sb.width / 2, scy = sb.y + sb.height * 0.45;
+const RX = 100, RY = 64; // world r≈1.0 circle, perspective-foreshortened
+await page.mouse.move(scx + RX, scy);
 await page.mouse.down();
-for (let i = 1; i <= 96; i++) {
-  const a = (i / 96) * Math.PI * 4.4; // ~2.2 turns
-  await page.mouse.move(scx + Math.cos(a) * R, scy + Math.sin(a) * R);
+for (let i = 1; i <= 120; i++) {
+  const a = (i / 120) * Math.PI * 4.6; // ~2.3 turns
+  await page.mouse.move(scx + Math.cos(a) * RX, scy + Math.sin(a) * RY);
   await page.waitForTimeout(14);
 }
 await page.mouse.up();
