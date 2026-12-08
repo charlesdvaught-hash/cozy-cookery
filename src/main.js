@@ -61,7 +61,7 @@ class KitchenScene extends Phaser.Scene {
         if(da>Math.PI)da-=Math.PI*2;if(da< -Math.PI)da+=Math.PI*2;
         if(Math.abs(da)<1.6){
           if(!state.stirDirection&&Math.abs(da)>.025)state.stirDirection=Math.sign(da);
-          if(state.stirDirection && Math.sign(da)===state.stirDirection){state.stirTurns+=Math.abs(da)/(Math.PI*2);}
+          if(state.stirDirection && Math.sign(da)===state.stirDirection){const prev=state.stirTurns;state.stirTurns+=Math.abs(da)/(Math.PI*2);if(Math.round(prev*50)!==Math.round(state.stirTurns*50))updateUI();}
           else if(state.stirDirection && Math.abs(da)>.04) state.stirDirection=Math.sign(da);
           const dt=Math.max(12,now-state.stirLastTime); const speed=Math.abs(da)/(dt/1000);
           if(Math.abs(da)>.02){state.stirRadialTotal+=Math.abs(r-78);state.stirRadialCount++;state.stirSpeedTotal+=speed;state.stirSpeedCount++;}
@@ -74,7 +74,7 @@ class KitchenScene extends Phaser.Scene {
   up(p){
     if(!state.pointerDown)return;
     if(state.stage==='chop'&&state.stroke.length>1)this.evaluateChop();
-    state.pointerDown=false;state.stirLastAngle=null;this.drawAll();
+    state.pointerDown=false;state.stirLastAngle=null;updateUI();this.drawAll();
   }
   evaluateChop(){
     const pts=state.stroke, a=pts[0], b=pts[pts.length-1];
