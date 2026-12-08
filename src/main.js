@@ -16,6 +16,7 @@ const STORAGE_KEY = 'cozy_cookery_discovered_v1';
 
 const $ = (id) => document.getElementById(id);
 const hud = $('hud');
+const coinsEl = $('coins-count');
 const dishesEl = $('dishes-count');
 const bookProgressEl = $('book-progress');
 const prepTrayEl = $('prep-tray');
@@ -85,6 +86,15 @@ const particles = new Particles(scene);
 /* ---------------- Game State ---------------- */
 let playing = false;
 let dishesMade = 0;
+let coins = 20;
+let merchantVisitedToday = false;
+let merchantStock = ['carrot', 'broth', 'butter', 'herb'];
+let gardenUnlocked = false;
+let gardenSlots = [
+  { crop: null, watered: false, readyAt: 0 },
+  { crop: null, watered: false, readyAt: 0 },
+  { crop: null, watered: false, readyAt: 0 },
+];
 let cookbook = {};
 try {
   const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
@@ -150,6 +160,7 @@ function addFloater(text, color = '#4a3525') {
 }
 
 function updateHUD() {
+  coinsEl.textContent = String(coins);
   dishesEl.textContent = String(dishesMade);
   const permanentCount = Object.values(cookbook).filter(e => e.count >= 2).length;
   bookProgressEl.textContent = `${permanentCount}/${RECIPES.length}`;
@@ -268,10 +279,12 @@ function doAction(act) {
       const quote = currentFriend.def.quotes[Math.floor(Math.random() * currentFriend.def.quotes.length)];
       const giftId = currentFriend.def.gifts[Math.floor(Math.random() * currentFriend.def.gifts.length)];
       if (matched) {
-        addFloater(`💖 ${currentFriend.def.name} loved it!`, '#d9534f');
+        coins += 8;
+        addFloater(`💖 ${currentFriend.def.name} loved it! +8 🪙`, '#d9534f');
         friendMsg = `${currentFriend.def.emoji} ${currentFriend.def.name}: "${quote}" (Gifted ${INGREDIENTS[giftId].emoji} ${INGREDIENTS[giftId].name}!)`;
       } else {
-        addFloater(`😊 ${currentFriend.def.name} enjoyed it!`, '#3c763d');
+        coins += 5;
+        addFloater(`😊 ${currentFriend.def.name} enjoyed it! +5 🪙`, '#3c763d');
         friendMsg = `${currentFriend.def.emoji} ${currentFriend.def.name} enjoyed your ${result.name}!`;
       }
       if (result.discoveredId) {
@@ -428,3 +441,159 @@ function animate(now) {
   renderer.render(scene, camera);
 }
 requestAnimationFrame(animate);
+
+/* ---------------- Merchant & Garden ---------------- */
+function rollMerchantStock() {
+  const keys = Object.keys(INGREDIENTS);
+  merchantStock = [];
+  for (let i = 0; i < 4; i++) {
+    merchantStock.push(keys[Math.floor(Math.random() * keys.length)]);
+  }
+}
+
+function renderMerchant() {
+  const grid = $('merchant-grid');
+  const sub = $('merchant-sub');
+  const specBtn = $('special-delivery-btn');
+  grid.innerHTML = '';
+  grid.style.display = 'grid';
+  grid.style.gridTemplateColumns = 'repeat(auto-fill, minmax(140px, 1fr))';
+  grid.style.gap = '10px';
+
+  if (merchantVisitedToday) {
+    sub.textContent = "The merchant already visited this morning! Call a Special Delivery if you need more.";
+    specBtn.style.display = 'inline-block';
+  } else {
+    sub.textContent = "Good morning! Pick a free gift from today's fresh basket:";
+    specBtn.style.display = 'none';
+  }
+
+  for (const id of merchantStock) {
+    const def = INGREDIENTS[id];
+    const card = document.createElement('button');
+    card.className = 'recipe-item';
+    card.style.cursor = 'pointer';
+    card.innerHTML = `<div class="r-top"><span>${def.emoji}</span><span>${def.name}</span></div><div class="r-hint">${merchantVisitedToday ? 'Special Delivery' : 'Morning Gift'}</div>`;
+    card.onclick = () => {
+      sfx.pop();
+      addIngredient(id);
+      merchantVisitedToday = true;
+      $('merchant-screen').classList.add('hidden');
+      showToast(`Received ${def.emoji} ${def.name} from the Merchant!`);
+    };
+    grid.appendChild(card);
+  }
+}
+
+$('merchant-btn').addEventListener('click', () => {
+  sfx.click();
+  renderMerchant();
+  $('merchant-screen').classList.remove('hidden');
+});
+$('close-merchant-btn').addEventListener('click', () => $('merchant-screen').classList.add('hidden'));
+$('special-delivery-btn').addEventListener('click', () => {
+  if (coins < 15) {
+    showToast('Need 15 🪙 for a Special Delivery!');
+    return;
+  }
+  coins -= 15;
+  merchantVisitedToday = false;
+  rollMerchantStock();
+  updateHUD();
+  renderMerchant();
+  sfx.coin();
+});
+
+function renderGarden() {
+  const body = $('garden-body');
+  body.innerHTML = '';
+  if (!gardenUnlocked) {
+    const btn = document.createElement('button');
+    btn.className = 'act-btn primary-act';
+    btn.textContent = '🌱 Unlock Garden Windowbox (25 🪙)';
+    btn.onclick = () => {
+      if (coins < 25) {
+        showToast('Need 25 🪙 to unlock the Garden Windowbox!');
+        return;
+      }
+      coins -= 25;
+      gardenUnlocked = true;
+      sfx.perfect();
+      updateHUD();
+      renderGarden();
+    };
+    body.appendChild(btn);
+    return;
+  }
+
+  const grid = document.createElement('div');
+  grid.style.display = 'grid';
+  grid.style.gridTemplateColumns = 'repeat(3, 1fr)';
+  grid.style.gap = '10px';
+  const now = Date.now();
+
+  gardenSlots.forEach((slot) => {
+    const card = document.createElement('div');
+    card.className = 'recipe-item';
+    if (!slot.crop) {
+      card.innerHTML = `<div class="r-top"><span>🪴</span><span>Empty Pot</span></div>`;
+      ['herb', 'tomato', 'carrot'].forEach((c) => {
+        const b = document.createElement('button');
+        b.className = 'act-btn';
+        b.style.fontSize = '12px';
+        b.style.padding = '4px 8px';
+        b.textContent = `Plant ${INGREDIENTS[c].emoji}`;
+        b.onclick = () => {
+          slot.crop = c;
+          slot.watered = false;
+          slot.readyAt = 0;
+          sfx.pop();
+          renderGarden();
+        };
+        card.appendChild(b);
+      });
+    } else if (!slot.watered) {
+      const def = INGREDIENTS[slot.crop];
+      card.innerHTML = `<div class="r-top"><span>🌱</span><span>${def.name}</span></div><div class="r-hint">Needs water!</div>`;
+      const wb = document.createElement('button');
+      wb.className = 'act-btn primary-act';
+      wb.textContent = '💧 Water';
+      wb.onclick = () => {
+        slot.watered = true;
+        slot.readyAt = Date.now() + 12000;
+        sfx.ding();
+        renderGarden();
+      };
+      card.appendChild(wb);
+    } else if (now < slot.readyAt) {
+      const secs = Math.ceil((slot.readyAt - now) / 1000);
+      card.innerHTML = `<div class="r-top"><span>🌿</span><span>Growing…</span></div><div class="r-hint">Ready in ${secs}s</div>`;
+    } else {
+      const def = INGREDIENTS[slot.crop];
+      card.innerHTML = `<div class="r-top"><span>${def.emoji}</span><span>Ready!</span></div>`;
+      const hb = document.createElement('button');
+      hb.className = 'act-btn primary-act';
+      hb.textContent = '🧺 Harvest';
+      hb.onclick = () => {
+        const harvested = slot.crop;
+        slot.crop = null;
+        slot.watered = false;
+        slot.readyAt = 0;
+        sfx.happy();
+        addIngredient(harvested);
+        $('garden-screen').classList.add('hidden');
+        showToast(`Harvested fresh ${def.emoji} ${def.name}!`);
+      };
+      card.appendChild(hb);
+    }
+    grid.appendChild(card);
+  });
+  body.appendChild(grid);
+}
+
+$('garden-btn').addEventListener('click', () => {
+  sfx.click();
+  renderGarden();
+  $('garden-screen').classList.remove('hidden');
+});
+$('close-garden-btn').addEventListener('click', () => $('garden-screen').classList.add('hidden'));

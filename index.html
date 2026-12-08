@@ -16,6 +16,7 @@
   <div id="hud" class="hidden">
     <div id="top-bar">
       <div class="hud-left">
+        <div class="pill"><span class="ico">🪙</span><span id="coins-count">20</span></div>
         <div class="pill"><span class="ico">🍽️</span><span id="dishes-count">0</span></div>
         <button id="book-btn" class="pill btn-pill" title="Recipe Book">📖 <span id="book-progress">0/10</span></button>
       </div>
@@ -23,6 +24,8 @@
       <div id="title-pill" class="pill center-pill">✨ Cozy Kitchen</div>
 
       <div class="hud-right">
+        <button id="merchant-btn" class="pill btn-pill" title="Daily Merchant">🧺 Merchant</button>
+        <button id="garden-btn" class="pill btn-pill" title="Garden Windowbox">🌱 Garden</button>
         <button id="clear-btn" class="pill btn-pill" title="Clear Counter">🧹 Clear</button>
         <button id="mute-btn" class="pill icon-btn" title="Sound">🔊</button>
       </div>
@@ -77,6 +80,33 @@
       </div>
       <p class="sub" id="book-sub">Discover combinations by experimenting with ingredients &amp; cooking methods!</p>
       <div id="recipe-grid"></div>
+    </div>
+  </div>
+
+  <!-- MERCHANT MODAL -->
+  <div id="merchant-screen" class="overlay hidden">
+    <div class="card book-card">
+      <div class="book-header">
+        <h2>🧺 Traveling Merchant</h2>
+        <button id="close-merchant-btn" class="pill icon-btn">✕</button>
+      </div>
+      <p class="sub" id="merchant-sub">Good morning! Here is today's fresh basket.</p>
+      <div id="merchant-grid"></div>
+      <div style="margin-top:12px; text-align:center;">
+        <button id="special-delivery-btn" class="act-btn primary-act">🚚 Call Special Delivery (15 🪙)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GARDEN WINDOWBOX MODAL -->
+  <div id="garden-screen" class="overlay hidden">
+    <div class="card book-card">
+      <div class="book-header">
+        <h2>🌱 Garden Windowbox</h2>
+        <button id="close-garden-btn" class="pill icon-btn">✕</button>
+      </div>
+      <p class="sub" id="garden-sub">Grow fresh herbs and veggies right on your windowsill!</p>
+      <div id="garden-body"></div>
     </div>
   </div>
 
