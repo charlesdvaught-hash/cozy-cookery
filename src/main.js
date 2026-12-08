@@ -238,9 +238,9 @@ function addIngredient(id) {
   const food = createFood(id);
   const idx = prep.meshes.length;
   food.position.set(
-    STATION_X.board + ((idx % 3) - 1) * 0.38,
-    COUNTER_TOP + 0.14,
-    -2.45 + Math.floor(idx / 3) * 0.32
+    STATION_X.board + ((idx % 3) - 1) * 0.65,
+    COUNTER_TOP + 0.04,
+    -3.9 - Math.floor(idx / 3) * 0.38
   );
   scene.add(food);
   prep.meshes.push(food);
@@ -341,7 +341,7 @@ function startPlateReveal(result, ingredients, methods) {
   // Supersede an older reveal cleanly if the player plates again quickly.
   removePlateReveal();
   const dish = createDish(result.discoveredId || 'custom', ingredients, methods);
-  dish.position.set(STATION_X.plate + 1.1, COUNTER_TOP + .12, -2.4);
+  dish.position.set(STATION_X.plate + 1.1, COUNTER_TOP + .12, -4.6);
   dish.scale.setScalar(1.45);
   for (const part of dish.userData.revealPieces) part.object.visible = false;
   scene.add(dish);
@@ -368,13 +368,13 @@ function updatePlateReveal(dt) {
   const assembledAt = .42 + dish.userData.revealPieces.length * .12 + .5;
   if (!reveal.sparkle && reveal.age >= assembledAt) {
     reveal.sparkle = true;
-    particles.sparkles(new THREE.Vector3(STATION_X.plate, COUNTER_TOP + .35, -2.4));
-    particles.burst(new THREE.Vector3(STATION_X.plate, COUNTER_TOP + .3, -2.4), reveal.color, 8);
+    particles.sparkles(new THREE.Vector3(STATION_X.plate, COUNTER_TOP + .35, -4.6));
+    particles.burst(new THREE.Vector3(STATION_X.plate, COUNTER_TOP + .3, -4.6), reveal.color, 8);
   }
   if (dish.userData.hot && reveal.age > .8 && reveal.age < 3.5) {
     reveal.steamTimer -= dt;
     if (reveal.steamTimer <= 0) {
-      particles.steam(new THREE.Vector3(dish.position.x, COUNTER_TOP + .35, -2.4));
+      particles.steam(new THREE.Vector3(dish.position.x, COUNTER_TOP + .35, -4.6));
       reveal.steamTimer = .22;
     }
   }
@@ -404,21 +404,21 @@ function applyMethod(act, score) {
     chefAnimType = 'chop';
     chefAnimTimer = 0.5;
     sfx.pop();
-    particles.burst(new THREE.Vector3(STATION_X.bowl, COUNTER_TOP + 0.3, -2.4), 0xffe066, 8);
+    particles.burst(new THREE.Vector3(STATION_X.bowl, COUNTER_TOP + 0.3, -4.6), 0xffe066, 8);
     addFloater(`🥣 Stirred! ${praise}`);
   } else if (act === 'boil') {
     chefTargetX = STATION_X.pot;
     chefAnimType = 'chop';
     chefAnimTimer = 0.6;
     sfx.ding();
-    particles.burst(new THREE.Vector3(STATION_X.pot, COUNTER_TOP + 0.5, -2.5), 0xffffff, 12);
+    particles.burst(new THREE.Vector3(STATION_X.pot, COUNTER_TOP + 0.5, -4.6), 0xffffff, 12);
     addFloater(`🍲 Simmered! ${praise}`);
   } else if (act === 'cook') {
     chefTargetX = STATION_X.skillet;
     chefAnimType = 'chop';
     chefAnimTimer = 0.6;
     sfx.coin();
-    particles.burst(new THREE.Vector3(STATION_X.skillet, COUNTER_TOP + 0.4, -2.5), 0xffb347, 10);
+    particles.burst(new THREE.Vector3(STATION_X.skillet, COUNTER_TOP + 0.4, -4.6), 0xffb347, 10);
     addFloater(`🍳 Cooked! ${praise}`);
   }
   tutAdvance('method');

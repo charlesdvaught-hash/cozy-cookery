@@ -727,6 +727,13 @@ function foodMesh(id, state) {
     add(new THREE.BoxGeometry(0.22, 0.025, 0.22), M(0xf2b84b, 0.6), 0, 0.015, 0, 0, 0.6, 0);
   }
 
+  // Ingredients without a bespoke model still show their real shape.
+  if (g.children.length === 0) {
+    const morsel = createFoodMorsel(id, 0.68);
+    morsel.position.y = 0.16;
+    g.add(morsel);
+  }
+
   if (state === 'burnt') {
     g.traverse(o => { if (o.isMesh) o.material = M(0x2a2320, 0.95); });
   }
