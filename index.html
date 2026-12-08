@@ -1,91 +1,77 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#ff7a59" />
-    <meta name="description" content="Cozy Cookery 3D — run the coziest 3D kitchen in town. Chop, cook, and serve happy customers!" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&display=swap" rel="stylesheet" />
-    <title>Cozy Cookery 3D — Kitchen Rush</title>
-  </head>
-  <body>
-    <div id="app">
-      <canvas id="c"></canvas>
-      <div id="vignette"></div>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Cozy Cookery 3D</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <canvas id="c"></canvas>
 
-      <div id="hud" class="hidden">
-        <div class="hud-top">
-          <div class="pill coin-pill">🪙 <span id="coins">0</span></div>
-          <div class="pill">📅 Day <span id="day">1</span></div>
-          <div class="timer-wrap"><div id="timer-fill"></div><span id="timer-text">1:30</span></div>
-          <div class="pill" id="hearts">❤️❤️❤️</div>
-          <button class="icon-btn" id="sound-btn" aria-label="Toggle sound">🔊</button>
-          <button class="icon-btn" id="pause-btn" aria-label="Pause">⏸</button>
-        </div>
-        <div id="tickets"></div>
-        <div id="combo" class="hidden">🔥 COMBO <b id="combo-x">x2</b><div class="combo-bar"><div id="combo-fill"></div></div></div>
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="top-bar">
+      <div class="hud-left">
+        <div class="pill"><span class="ico">🍽️</span><span id="dishes-count">0</span></div>
+        <button id="book-btn" class="pill btn-pill" title="Recipe Book">📖 <span id="book-progress">0/10</span></button>
       </div>
 
-      <div id="hint" class="hidden"></div>
-      <div id="ingredient-bar" class="hidden"></div>
-      <div id="bars"></div>
-      <div id="floaters"></div>
-      <div id="toast"></div>
+      <div id="title-pill" class="pill center-pill">✨ Cozy Kitchen</div>
 
-      <div class="overlay" id="start-screen">
-        <div class="panel">
-          <div class="logo-emoji">👨‍🍳</div>
-          <h1>Cozy Cookery <span>3D</span></h1>
-          <p class="tagline">Run the coziest kitchen in town!</p>
-          <div class="howto">
-            <div class="how-row"><span>🥕</span><p>Tap ingredients to grab them. Chop on the board, cook on the stove.</p></div>
-            <div class="how-row"><span>🔥</span><p>Grab food in the <b>golden zone</b> — too early is raw, too late is burnt!</p></div>
-            <div class="how-row"><span>🛎</span><p>Tap a customer to serve before their patience runs out. Chain serves for combos!</p></div>
-          </div>
-          <button class="big-btn" id="play-btn">▶ PLAY</button>
-          <p class="best" id="best-line"></p>
-        </div>
-      </div>
-
-      <div class="overlay hidden" id="day-screen">
-        <div class="panel">
-          <h2 id="day-title">Day Complete!</h2>
-          <div class="stars" id="stars"><span>⭐</span><span>⭐</span><span>⭐</span></div>
-          <p class="earn" id="day-earn">You earned $0</p>
-          <p class="goal-line" id="day-goal"></p>
-          <button class="big-btn" id="next-btn">Next Day ▶</button>
-        </div>
-      </div>
-
-      <div class="overlay hidden" id="fail-screen">
-        <div class="panel">
-          <div class="logo-emoji">😅</div>
-          <h2>Goal Missed!</h2>
-          <p class="earn" id="fail-earn"></p>
-          <button class="big-btn" id="retry-btn">↺ Retry Day</button>
-        </div>
-      </div>
-
-      <div class="overlay hidden" id="over-screen">
-        <div class="panel">
-          <div class="logo-emoji">🌙</div>
-          <h2>Kitchen Closed</h2>
-          <p class="earn" id="over-earn"></p>
-          <p class="best" id="over-best"></p>
-          <button class="big-btn" id="again-btn">↺ Play Again</button>
-        </div>
-      </div>
-
-      <div class="overlay hidden" id="pause-screen">
-        <div class="panel">
-          <h2>Paused</h2>
-          <button class="big-btn" id="resume-btn">▶ Resume</button>
-          <button class="big-btn alt" id="restart-btn">↺ Restart Day</button>
-        </div>
+      <div class="hud-right">
+        <button id="clear-btn" class="pill btn-pill" title="Clear Counter">🧹 Clear</button>
+        <button id="mute-btn" class="pill icon-btn" title="Sound">🔊</button>
       </div>
     </div>
-    <script type="module" src="/src/main.js"></script>
-  </body>
+
+    <div id="prep-tray" class="hidden"></div>
+
+    <div id="hint">Tap ingredients below to start cooking!</div>
+
+    <div id="station-actions">
+      <button class="act-btn" data-act="chop">🔪 Chop</button>
+      <button class="act-btn" data-act="stir">🥣 Stir</button>
+      <button class="act-btn" data-act="boil">🍲 Boil</button>
+      <button class="act-btn" data-act="cook">🍳 Cook</button>
+      <button class="act-btn primary-act" data-act="plate">🍽️ Plate &amp; Taste</button>
+    </div>
+
+    <div id="ing-bar"></div>
+    <div id="floaters"></div>
+    <div id="toast"></div>
+  </div>
+
+  <!-- START SCREEN -->
+  <div id="start-screen" class="overlay">
+    <div class="card">
+      <div class="logo-emoji">👩‍🍳</div>
+      <h1>Cozy Cookery <span>3D</span></h1>
+      <p class="sub">A calm kitchen about the joy of cooking &amp; discovering recipes.</p>
+      <div class="how">
+        <div><span>🥕</span><b>Choose</b> ingredients from your pantry</div>
+        <div><span>🔪</span><b>Prepare</b> by chopping, stirring, boiling, or cooking</div>
+        <div><span>📖</span><b>Discover</b> combinations to fill your Recipe Book</div>
+      </div>
+      <button id="play-btn" class="big-btn">▶ START COOKING</button>
+    </div>
+  </div>
+
+  <!-- RECIPE BOOK MODAL -->
+  <div id="book-screen" class="overlay hidden">
+    <div class="card book-card">
+      <div class="book-header">
+        <h2>📖 Recipe Book</h2>
+        <button id="close-book-btn" class="pill icon-btn">✕</button>
+      </div>
+      <p class="sub" id="book-sub">Discover combinations by experimenting with ingredients &amp; cooking methods!</p>
+      <div id="recipe-grid"></div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
 </html>

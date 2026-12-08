@@ -613,3 +613,53 @@ button { font-family: var(--font); cursor: pointer; }
   .panel { padding: 22px 20px 20px; }
   .station-bar { width: 92px; }
 }
+
+/* Calm Cozy Cooking additions */
+.btn-pill { cursor: pointer; pointer-events: auto; border: none; font-family: inherit; }
+.btn-pill:hover { transform: translateY(-1px); }
+.center-pill { font-size: 15px; color: #5c3d2e; }
+
+#prep-tray {
+  position: fixed; top: 68px; left: 50%; transform: translateX(-50%);
+  display: flex; flex-wrap: wrap; gap: 6px; justify-content: center;
+  background: rgba(255, 248, 238, 0.92); padding: 6px 12px; border-radius: 999px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.12); pointer-events: none; z-index: 15;
+  max-width: 90vw;
+}
+.prep-chip {
+  font-size: 13px; font-weight: 600; color: #4a3525;
+  background: #fff; padding: 3px 9px; border-radius: 999px;
+  border: 1.5px solid #e6d3bd;
+}
+
+#station-actions {
+  position: fixed; bottom: 92px; left: 50%; transform: translateX(-50%);
+  display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;
+  z-index: 20; pointer-events: auto; max-width: 95vw;
+}
+.act-btn {
+  font-family: 'Fredoka', sans-serif; font-size: 14px; font-weight: 600;
+  padding: 8px 14px; border-radius: 999px; border: 2px solid #e6d3bd;
+  background: #fffaf2; color: #4a3525; cursor: pointer;
+  box-shadow: 0 3px 0 #d6bfa6; transition: transform 0.1s, box-shadow 0.1s;
+}
+.act-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #d6bfa6; }
+.act-btn.primary-act {
+  background: #ff7b54; color: #fff; border-color: #e05a33;
+  box-shadow: 0 3px 0 #c94822;
+}
+
+.book-card { max-width: 680px; width: 92vw; max-height: 82vh; overflow-y: auto; text-align: left; }
+.book-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.book-header h2 { margin: 0; font-size: 24px; color: #4a3525; }
+#recipe-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px; margin-top: 12px;
+}
+.recipe-item {
+  background: #fffaf2; border: 2px solid #ead8c3; border-radius: 14px;
+  padding: 10px 12px; display: flex; flex-direction: column; gap: 4px;
+}
+.recipe-item.locked { opacity: 0.68; background: #f5ede2; }
+.recipe-item .r-top { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; color: #4a3525; }
+.recipe-item .r-hint { font-size: 12px; color: #7a604e; line-height: 1.3; }

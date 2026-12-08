@@ -183,7 +183,7 @@ function openSignTexture() {
 
 /* ---------------- layout constants ---------------- */
 
-export const STATION_X = { fridge: -6.2, board: -3.6, stove: -0.6, plate: 2.2, trash: 6.2 };
+export const STATION_X = { fridge: -6.2, board: -3.8, bowl: -1.9, pot: -0.1, skillet: 1.5, plate: 3.4, trash: 6.2 };
 export const COUNTER_TOP = 1.14;
 const CHEF_Z = -3.2;
 
