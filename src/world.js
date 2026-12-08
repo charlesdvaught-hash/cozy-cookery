@@ -183,7 +183,7 @@ function openSignTexture() {
 
 /* ---------------- layout constants ---------------- */
 
-export const STATION_X = { fridge: -6.2, board: -3.6, stove: -0.6, plate: 2.2, trash: 6.2 };
+export const STATION_X = { fridge: -6.2, board: -3.8, bowl: -1.9, pot: -0.1, skillet: 1.5, plate: 3.4, trash: 6.2 };
 export const COUNTER_TOP = 1.14;
 const CHEF_Z = -3.2;
 
@@ -322,6 +322,26 @@ export function buildKitchen(scene) {
   boardGroup.userData.tap = { type: 'board' };
   scene.add(boardGroup);
   tapTargets.push(boardGroup);
+
+  // prep bowl + wooden spoon
+  const bowlGroup = new THREE.Group();
+  bowlGroup.add(mesh(new THREE.CylinderGeometry(0.42, 0.26, 0.28, 22), M(0xfff5e4, 0.4), 0, 0.14, 0));
+  const spoon = mesh(new THREE.CylinderGeometry(0.025, 0.02, 0.55, 8), M(0xb87d4b, 0.7), 0.12, 0.28, 0);
+  spoon.rotation.z = -0.5;
+  bowlGroup.add(spoon);
+  bowlGroup.position.set(STATION_X.bowl, COUNTER_TOP, -4.6);
+  bowlGroup.userData.tap = { type: 'bowl' };
+  scene.add(bowlGroup);
+  tapTargets.push(bowlGroup);
+
+  // simmering pot
+  const potGroup = new THREE.Group();
+  potGroup.add(mesh(new THREE.CylinderGeometry(0.4, 0.36, 0.36, 22), M(0xc96a32, 0.45), 0, 0.18, 0));
+  potGroup.add(mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.03, 20), M(0xe6b86a, 0.3), 0, 0.32, 0));
+  potGroup.position.set(STATION_X.pot, COUNTER_TOP, -4.6);
+  potGroup.userData.tap = { type: 'pot' };
+  scene.add(potGroup);
+  tapTargets.push(potGroup);
 
   // stove with two burners + pans
   const stoveGroup = new THREE.Group();
@@ -793,6 +813,7 @@ export class Particles {
   steam(pos) { this.spawn(this.soft, pos, { count: 1, spread: 0.2, up: 0.9, life: 1.3, size: 0.32, color: 0xffffff, grow: 2.2 }); }
   sparkles(pos) { this.spawn(this.spark, pos, { count: 10, spread: 0.5, up: 0.7, life: 0.7, size: 0.16, color: 0xffd93d, gravity: -1.2, grow: 0.6 }); }
   hearts(pos) { this.spawn(this.heart, pos, { count: 4, spread: 0.4, up: 0.9, life: 1.5, size: 0.22, color: 0xff6b81, grow: 1.2 }); }
+  burst(pos, color = 0xffd93d, count = 8) { this.spawn(this.spark, pos, { count, spread: 0.5, up: 0.8, life: 0.7, size: 0.16, color, gravity: -1.2, grow: 0.6 }); }
   poof(pos) { this.spawn(this.soft, pos, { count: 8, spread: 0.4, up: 0.5, life: 0.6, size: 0.3, color: 0x9a9a9a, grow: 2.0 }); }
 
   update(dt) {
