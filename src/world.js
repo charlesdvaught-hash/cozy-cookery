@@ -1,5 +1,6 @@
 // 3D world building for Cozy Cookery 3D — kitchen, characters, food, particles.
 import * as THREE from 'three';
+import { createFoodMorsel } from './food-morsel.js';
 
 /* ---------------- helpers ---------------- */
 
@@ -743,39 +744,38 @@ export function createFood(id) {
   return holder;
 }
 
-export function createDish(recipeId) {
+// Build a plated version of the ingredients actually used, including recipes
+// that have no bespoke model. Each component can be animated independently.
+export function createDish(recipeId, ingredients = [], methods = []) {
   const g = new THREE.Group();
   g.add(plateMesh());
-  const addFood = (id, state, x, y, z, ry = 0) => {
-    const f = foodMesh(id, state);
-    f.position.set(x, y, z);
-    f.rotation.y = ry;
-    g.add(f);
-  };
-  if (recipeId === 'salad') {
-    addFood('lettuce', 'chopped', 0, 0.05, 0);
-    addFood('carrot', 'chopped', 0.05, 0.1, 0.03, 0.5);
-    addFood('tomato', 'chopped', -0.05, 0.1, -0.03, 1.2);
-  } else if (recipeId === 'toast') {
-    addFood('bread', 'cooked', 0, 0.05, 0, 0.3);
-    addFood('egg', 'cooked', 0, 0.1, 0);
-  } else if (recipeId === 'burger') {
-    const bunB = mesh(new THREE.SphereGeometry(0.17, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), M(0xe8b06a), 0, 0.05, 0);
-    bunB.scale.y = 0.55;
-    g.add(bunB);
-    addFood('patty', 'cooked', 0, 0.1, 0);
-    addFood('cheese', 'raw', 0, 0.15, 0, 0.4);
-    addFood('lettuce', 'chopped', 0, 0.19, 0);
-    const bunT = mesh(new THREE.SphereGeometry(0.17, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), M(0xe8b06a), 0, 0.2, 0);
-    bunT.scale.y = 0.7;
-    g.add(bunT);
-  } else if (recipeId === 'omelette') {
-    const om = mesh(new THREE.SphereGeometry(0.2, 18, 12), M(0xffd23f, 0.6), 0, 0.07, 0);
-    om.scale.set(1, 0.45, 1);
-    g.add(om);
-    addFood('tomato', 'chopped', 0.06, 0.14, 0.02);
-    addFood('cheese', 'raw', -0.05, 0.14, -0.02, 0.9);
+  const pieces = [];
+  const liquid = ingredients.includes('broth');
+  if (liquid) {
+    const soup = mesh(new THREE.SphereGeometry(.25, 24, 12), M(0xe0aa62, .45), 0, .055, 0);
+    soup.scale.set(1, .13, 1);
+    g.add(soup);
+    pieces.push(soup);
   }
+  const solids = ingredients.filter((id) => id !== 'broth');
+  // Repeat ingredients for a generous-looking plate while respecting its rim.
+  const count = Math.min(12, solids.length * 2);
+  for (let i = 0; i < count; i++) {
+    const id = solids[i % solids.length];
+    const piece = createFoodMorsel(id, count <= 4 ? .22 : .17);
+    const angle = i * 2.399;
+    const radius = i === 0 ? 0 : .10 + (i % 3) * .055;
+    piece.position.set(Math.cos(angle) * radius, .09 + (i % 2) * .025, Math.sin(angle) * radius);
+    piece.rotation.y = angle;
+    g.add(piece);
+    pieces.push(piece);
+  }
+  // A broth-only dish still has a visible surface. Other dishes show their
+  // real ingredients, including custom creations and every discovered recipe.
+  g.userData.revealPieces = pieces.map((object) => ({
+    object, y: object.position.y, scale: object.scale.clone(), rotation: object.rotation.z,
+  }));
+  g.userData.hot = methods.includes('cook') || methods.includes('boil');
   return g;
 }
 

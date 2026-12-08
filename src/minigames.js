@@ -5,6 +5,8 @@
 import * as THREE from 'three';
 import { INGREDIENTS } from './recipes.js';
 import { sfx } from './audio.js';
+import { chopFoodSize, createChopPiece, disposeChopPiece } from './chop-food.js';
+import { createFoodMorsel } from './food-morsel.js';
 
 const META = {
   chop: { emoji: '🔪', title: 'Chop', hint: 'Swipe across a food to slice it — any direction works. Even slices score best!' },
@@ -89,6 +91,7 @@ export function openMinigame(act, ingredientIds, { onDone, onSkip } = {}) {
   function cleanup() {
     cancelAnimationFrame(raf);
     ro.disconnect();
+    game.dispose?.();
     ctx.renderer?.dispose();
     overlay.remove();
   }
@@ -135,7 +138,6 @@ function chopGame(ctx) {
   board.receiveShadow = true;
   scene.add(board);
 
-  const LOG = 3.8, RAD = 0.42;
   const ray = new THREE.Raycaster();
   const pv = new THREE.Vector2();
   const toBoard = (px, py, y = 0) => {
@@ -145,28 +147,21 @@ function chopGame(ctx) {
     return { x: ray.ray.origin.x + ray.ray.direction.x * t, z: ray.ray.origin.z + ray.ray.direction.z * t };
   };
 
-  // one log per ingredient, colored by it
+  // Each ingredient has its own silhouette, proportions and cut surface.
   const foods = [];
   const n = ctx.ings.length;
   ctx.ings.forEach((ing, i) => {
     const z = (i - (n - 1) / 2) * 1.45;
-    const food = { ing, z, pieces: [], group: new THREE.Group() };
+    const food = { ing, z, ...chopFoodSize(ing.id), pieces: [], group: new THREE.Group() };
     food.pieces.push({ a: 0, b: 1, offX: 0, vx: 0, tumble: 0, tipDir: 1, tipTarget: 0 });
     food.pieces.forEach((pc) => { pc.mesh = pieceMesh(food, pc); food.group.add(pc.mesh); });
     scene.add(food.group);
-    const spr = emojiSprite(ing.emoji);
-    spr.position.set(0, 1.5, z);
-    scene.add(spr);
     foods.push(food);
   });
 
   function pieceMesh(food, pc) {
-    const len = (pc.b - pc.a) * LOG;
-    const geo = new THREE.CylinderGeometry(RAD, RAD, len, 22);
-    geo.rotateZ(Math.PI / 2); // lie along X
-    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: food.ing.color, roughness: 0.6 }));
-    m.castShadow = true;
-    m.position.set(((pc.a + pc.b) / 2 - 0.5) * LOG + pc.offX, RAD, food.z);
+    const m = createChopPiece(food.ing.id, pc.a, pc.b);
+    m.position.set(((pc.a + pc.b) / 2 - 0.5) * food.length + pc.offX, food.height, food.z);
     return m;
   }
 
@@ -203,7 +198,7 @@ function chopGame(ctx) {
     }
   }
 
-  // split the piece containing xNorm (0..1 along the log); the cut-off side tumbles
+  // Split the piece containing xNorm (0..1 along the ingredient).
   function slice(food, xNorm, dirX) {
     const idx = food.pieces.findIndex((pc) => xNorm > pc.a + 0.03 && xNorm < pc.b - 0.03);
     if (idx < 0) return false;
@@ -212,11 +207,11 @@ function chopGame(ctx) {
     const right = { a: xNorm, b: p.b, offX: p.offX + 0.1, vx: 0.9, tumble: 0, tipDir: 1, tipTarget: 0 };
     // the shorter piece tips over onto its face (only if it's coin-sized)
     const coin = (xNorm - p.a) < (p.b - xNorm) ? left : right;
-    if ((coin.b - coin.a) * LOG < 1.0) coin.tipTarget = 1; else coin.tipTarget = 0.16;
+    if ((coin.b - coin.a) * food.length < 1.0) coin.tipTarget = 1; else coin.tipTarget = 0.16;
     left.mesh = pieceMesh(food, left);
     right.mesh = pieceMesh(food, right);
     food.group.remove(p.mesh);
-    p.mesh.geometry.dispose();
+    disposeChopPiece(p.mesh);
     food.group.add(left.mesh, right.mesh);
     food.pieces.splice(idx, 1, left, right);
     return true;
@@ -226,6 +221,12 @@ function chopGame(ctx) {
   const st = { cutScores: [] };
 
   return {
+    dispose() {
+      for (const food of foods) for (const pc of food.pieces) disposeChopPiece(pc.mesh);
+      for (const bit of bits) { bit.geometry.dispose(); bit.material.dispose(); }
+      board.geometry.dispose(); board.material.dispose();
+      knife.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+    },
     down(p) { stroke = { pts: [{ x: p.x, y: p.y }] }; },
     move(p) { if (stroke) stroke.pts.push({ x: p.x, y: p.y }); },
     up() {
@@ -247,10 +248,10 @@ function chopGame(ctx) {
           } else {
             // mostly horizontal: cut under the midpoint if the swipe passed this row
             const zNear = Math.min(Math.abs(a.z - food.z), Math.abs(b.z - food.z), Math.abs((a.z + b.z) / 2 - food.z));
-            if (zNear < RAD * 2.4) xAt = (a.x + b.x) / 2;
+            if (zNear < food.width + 0.25) xAt = (a.x + b.x) / 2;
           }
-          if (xAt === null || Math.abs(xAt) > LOG / 2 + 0.2) continue;
-          const xNorm = Math.min(0.9, Math.max(0.1, xAt / LOG + 0.5));
+          if (xAt === null || Math.abs(xAt) > food.length / 2) continue;
+          const xNorm = Math.min(0.9, Math.max(0.1, xAt / food.length + 0.5));
           if (slice(food, xNorm, Math.sign(b.x - a.x) || 1)) {
             sfx.chop();
             burstAt(xAt, food.z, food.ing.color);
@@ -302,9 +303,9 @@ function chopGame(ctx) {
           pc.vx *= Math.max(0, 1 - dt * 7);
           pc.offX = Math.max(-0.4, Math.min(0.4, pc.offX));
           pc.tumble += (pc.tipTarget - pc.tumble) * Math.min(1, dt * 7);
-          const len = (pc.b - pc.a) * LOG;
-          pc.mesh.position.x = ((pc.a + pc.b) / 2 - 0.5) * LOG + pc.offX;
-          pc.mesh.position.y = RAD + pc.tumble * (len / 2 - RAD * 0.4);
+          const len = (pc.b - pc.a) * food.length;
+          pc.mesh.position.x = ((pc.a + pc.b) / 2 - 0.5) * food.length + pc.offX;
+          pc.mesh.position.y = food.height + pc.tumble * (len / 2 - food.height * 0.75);
           pc.mesh.rotation.z = pc.tumble * pc.tipDir * 1.5;
         }
       }
@@ -316,7 +317,7 @@ function chopGame(ctx) {
         if (m.position.y < 0.05) { m.position.y = 0.05; m.userData.v.set(0, 0, 0); }
       }
       for (let i = bits.length - 1; i >= 0; i--) {
-        if (bits[i].userData.life <= 0) { scene.remove(bits[i]); bits.splice(i, 1); }
+        if (bits[i].userData.life <= 0) { scene.remove(bits[i]); bits[i].geometry.dispose(); bits[i].material.dispose(); bits.splice(i, 1); }
       }
       ctx.renderer.render(scene, camera);
     },
@@ -384,6 +385,33 @@ function stirGame(ctx) {
   }
   scene.add(swirl);
 
+  // The actual ingredients ride the surface rather than disappearing into a flat color.
+  const morsels = [];
+  const solids = ctx.ings.filter((ing) => ing.id !== 'broth');
+  solids.forEach((ing, index) => {
+    for (let j = 0; j < 3; j++) {
+      const i = index * 3 + j;
+      const mesh = createFoodMorsel(ing.id, .28 + (i % 3) * .025);
+      const angle = i * 2.4;
+      const radius = .4 + (i % 3) * .28;
+      mesh.position.set(Math.cos(angle) * radius, LIQ_Y + .10, Math.sin(angle) * radius);
+      scene.add(mesh);
+      morsels.push({ mesh, angle, radius, phase: i * 1.7 });
+    }
+  });
+
+  // Expanding rings mark the spoon's path and fade back into the mixture.
+  const ripples = [];
+  let rippleClock = 0;
+  function rippleAt(x, z) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(.07, .095, 32),
+      new THREE.MeshBasicMaterial({ color: 0xfff6db, transparent: true, opacity: .65, depthWrite: false, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(x, LIQ_Y + .025, z);
+    scene.add(ring);
+    ripples.push({ mesh: ring, age: 0 });
+  }
+
   // spoon follows your finger
   const spoon = new THREE.Group();
   const shandle = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.9, 10), new THREE.MeshStandardMaterial({ color: 0x9a7a52, roughness: 0.8 }));
@@ -417,10 +445,16 @@ function stirGame(ctx) {
     return { x: ray.ray.origin.x + ray.ray.direction.x * t, z: ray.ray.origin.z + ray.ray.direction.z * t };
   };
 
-  const st = { lastA: null, lastT: 0, dir: 0, turns: 0, radT: 0, radN: 0, spdT: 0, spdN: 0, phase: 0, hintT: 0 };
+  const st = { lastA: null, lastT: 0, dir: 0, turns: 0, radT: 0, radN: 0, spdT: 0, spdN: 0, phase: 0, hintT: 0, spin: 0 };
   const R = 1.0;
 
   return {
+    dispose() {
+      scene.traverse((o) => {
+        o.geometry?.dispose();
+        if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose());
+      });
+    },
     down(p) {
       const w = toLiquid(p.x, p.y);
       const r = Math.hypot(w.x, w.z);
@@ -437,6 +471,7 @@ function stirGame(ctx) {
         if (!st.dir && Math.abs(da) > 0.02) st.dir = Math.sign(da);
         if (st.dir && Math.sign(da) === st.dir) { st.turns += Math.abs(da) / (Math.PI * 2); st.phase += da; }
         else if (st.dir && Math.abs(da) > 0.04) st.dir = Math.sign(da);
+        st.spin = Math.max(-5, Math.min(5, da / (Math.max(12, now - st.lastT) / 1000)));
         const dtMs = Math.max(12, now - st.lastT);
         const speed = Math.abs(da) / (dtMs / 1000);
         if (Math.abs(da) > 0.015) {
@@ -447,6 +482,7 @@ function stirGame(ctx) {
       }
       st.lastA = a; st.lastT = now;
       spoonTip.set(w.x, LIQ_Y, w.z);
+      if (r < 1.25 && now - rippleClock > 140) { rippleAt(w.x, w.z); rippleClock = now; }
       if (st.turns >= 1.5) this.enableDone(true);
     },
     up() { st.lastA = null; },
@@ -459,6 +495,29 @@ function stirGame(ctx) {
     },
     draw(t, dt) {
       swirl.rotation.y = -st.phase;
+      st.spin *= Math.exp(-dt * 1.6);
+      for (const piece of morsels) {
+        piece.angle += st.spin * dt * (.25 + piece.radius * .16);
+        const x = Math.cos(piece.angle) * piece.radius, z = Math.sin(piece.angle) * piece.radius;
+        // The spoon pushes nearby pieces out of its path, then they drift back.
+        const dx = x - spoonTip.x, dz = z - spoonTip.z;
+        const distance = Math.hypot(dx, dz) || 1;
+        const push = st.lastA !== null ? Math.max(0, .38 - distance) * .6 : 0;
+        piece.mesh.position.x += (x + dx / distance * push - piece.mesh.position.x) * Math.min(1, dt * 6);
+        piece.mesh.position.z += (z + dz / distance * push - piece.mesh.position.z) * Math.min(1, dt * 6);
+        piece.mesh.position.y = LIQ_Y + .10 + Math.sin(t * 3 + piece.phase) * .035;
+        piece.mesh.rotation.y += st.spin * dt * .4;
+        piece.mesh.rotation.z = Math.sin(t * 2 + piece.phase) * .08;
+      }
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const ripple = ripples[i];
+        ripple.age += dt;
+        ripple.mesh.scale.setScalar(1 + ripple.age * 3);
+        ripple.mesh.material.opacity = .55 * Math.max(0, 1 - ripple.age / .7);
+        if (ripple.age >= .7) {
+          scene.remove(ripple.mesh); ripple.mesh.geometry.dispose(); ripple.mesh.material.dispose(); ripples.splice(i, 1);
+        }
+      }
       mixt.position.y = LIQ_Y + Math.sin(t * 2.2) * 0.008;
       // spoon: head chases the finger point, handle leans up-and-out
       spoon.position.lerp(new THREE.Vector3(spoonTip.x, LIQ_Y + 0.12, spoonTip.z), Math.min(1, dt * 14));
@@ -470,7 +529,7 @@ function stirGame(ctx) {
         m.userData.life -= dt;
       }
       for (let i = drops.length - 1; i >= 0; i--) {
-        if (drops[i].userData.life <= 0 || drops[i].position.y < 0) { scene.remove(drops[i]); drops.splice(i, 1); }
+        if (drops[i].userData.life <= 0 || drops[i].position.y < 0) { scene.remove(drops[i]); drops[i].geometry.dispose(); drops[i].material.dispose(); drops.splice(i, 1); }
       }
       st.hintT -= dt;
       if (st.hintT <= 0) {

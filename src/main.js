@@ -139,6 +139,7 @@ let minigameOpen = false;
 let chefTargetX = 0;
 let chefAnimTimer = 0;
 let chefAnimType = 'idle';
+let plateReveal = null;
 
 function saveDiscovered() {
   try {
@@ -271,11 +272,7 @@ function doAction(act) {
     const result = evaluateDish(prep.ingredients, prep.methods);
     dishesMade += 1;
 
-    const dishMesh = createDish(result.discoveredId || 'custom');
-    dishMesh.position.set(STATION_X.plate, COUNTER_TOP + 0.12, -2.4);
-    scene.add(dishMesh);
-    particles.burst(dishMesh.position, result.color, 16);
-    setTimeout(() => scene.remove(dishMesh), 1800);
+    startPlateReveal(result, prep.ingredients, prep.methods);
 
     // Friend reaction & gift
     let friendMsg = '';
@@ -327,6 +324,63 @@ function doAction(act) {
 
     clearPrep();
     return;
+  }
+}
+
+function removePlateReveal() {
+  if (!plateReveal) return;
+  scene.remove(plateReveal.mesh);
+  plateReveal.mesh.traverse((o) => {
+    o.geometry?.dispose();
+    if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose());
+  });
+  plateReveal = null;
+}
+
+function startPlateReveal(result, ingredients, methods) {
+  // Supersede an older reveal cleanly if the player plates again quickly.
+  removePlateReveal();
+  const dish = createDish(result.discoveredId || 'custom', ingredients, methods);
+  dish.position.set(STATION_X.plate + 1.1, COUNTER_TOP + .12, -2.4);
+  dish.scale.setScalar(1.45);
+  for (const part of dish.userData.revealPieces) part.object.visible = false;
+  scene.add(dish);
+  plateReveal = { mesh: dish, age: 0, sparkle: false, steamTimer: 0, color: result.color };
+}
+
+function updatePlateReveal(dt) {
+  if (!plateReveal) return;
+  const reveal = plateReveal, dish = reveal.mesh;
+  reveal.age += dt;
+  const slide = Math.min(1, reveal.age / .55);
+  dish.position.x = STATION_X.plate + 1.1 * (1 - slide) ** 3;
+  dish.rotation.y = .15 * (1 - slide);
+  dish.userData.revealPieces.forEach((part, i) => {
+    const t = Math.max(0, Math.min(1, (reveal.age - .42 - i * .12) / .5));
+    part.object.visible = t > 0;
+    if (!t) return;
+    // Fall into place with a little damped bounce, then settle.
+    const bounce = Math.abs(Math.sin(t * Math.PI * 2.5)) * (1 - t) * .12;
+    part.object.position.y = part.y + (1 - t) ** 2 * .45 + bounce;
+    part.object.rotation.z = part.rotation + (1 - t) * .35;
+    part.object.scale.copy(part.scale).multiplyScalar(.65 + .35 * Math.min(1, t * 3));
+  });
+  const assembledAt = .42 + dish.userData.revealPieces.length * .12 + .5;
+  if (!reveal.sparkle && reveal.age >= assembledAt) {
+    reveal.sparkle = true;
+    particles.sparkles(new THREE.Vector3(STATION_X.plate, COUNTER_TOP + .35, -2.4));
+    particles.burst(new THREE.Vector3(STATION_X.plate, COUNTER_TOP + .3, -2.4), reveal.color, 8);
+  }
+  if (dish.userData.hot && reveal.age > .8 && reveal.age < 3.5) {
+    reveal.steamTimer -= dt;
+    if (reveal.steamTimer <= 0) {
+      particles.steam(new THREE.Vector3(dish.position.x, COUNTER_TOP + .35, -2.4));
+      reveal.steamTimer = .22;
+    }
+  }
+  if (reveal.age > 3.7) {
+    dish.scale.setScalar(1.45 * Math.max(0, 1 - (reveal.age - 3.7) / .35));
+    if (reveal.age >= 4.05) removePlateReveal();
   }
 }
 
@@ -525,6 +579,7 @@ function animate(now) {
     chef.armR.rotation.x = 0;
   }
 
+  updatePlateReveal(dt);
   particles.update(dt);
   renderer.render(scene, camera);
 }
