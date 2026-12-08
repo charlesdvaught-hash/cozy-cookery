@@ -667,87 +667,13 @@ export function createCustomer(palette) {
 
 /* ---------------- food ---------------- */
 
-function foodMesh(id, state) {
-  const g = new THREE.Group();
-  const add = (geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
-    const m = mesh(geo, mat, x, y, z);
-    m.rotation.set(rx, ry, rz);
-    m.scale.set(sx, sy, sz);
-    g.add(m);
-    return m;
-  };
-  const eff = state === 'burnt' ? 'raw' : state;
-
-  if (id === 'carrot') {
-    if (eff === 'chopped') {
-      for (let i = 0; i < 3; i++) {
-        add(new THREE.CylinderGeometry(0.07, 0.07, 0.035, 14), M(0xe8913f), -0.1 + i * 0.1, 0.02, i % 2 ? 0.05 : -0.05, 0, i * 0.8, 0);
-      }
-    } else {
-      add(new THREE.ConeGeometry(0.075, 0.38, 12), M(0xe07b39), 0.02, 0.08, 0, 0, 0, -Math.PI / 2);
-      add(new THREE.ConeGeometry(0.045, 0.14, 8), M(0x6da34a), -0.2, 0.08, 0, 0, 0, Math.PI / 2);
-    }
-  } else if (id === 'tomato') {
-    if (eff === 'chopped') {
-      for (let i = 0; i < 3; i++) {
-        add(new THREE.SphereGeometry(0.075, 12, 10), M(0xe04a3a), -0.09 + i * 0.09, 0.04, i % 2 ? 0.04 : -0.04, 0, 0, 0, 1, 0.55, 1);
-      }
-    } else {
-      add(new THREE.SphereGeometry(0.11, 16, 12), M(0xe04a3a), 0, 0.11, 0);
-      add(new THREE.CylinderGeometry(0.02, 0.02, 0.05, 6), M(0x5d8a3c), 0, 0.22, 0);
-    }
-  } else if (id === 'lettuce') {
-    if (eff === 'chopped') {
-      for (let i = 0; i < 3; i++) {
-        add(new THREE.SphereGeometry(0.08, 12, 10), M(0x8fce6a), -0.09 + i * 0.09, 0.035, i % 2 ? -0.04 : 0.04, 0, i, 0, 1, 0.5, 1);
-      }
-    } else {
-      add(new THREE.SphereGeometry(0.14, 14, 10), M(0x7cb342), 0, 0.07, 0, 0, 0, 0, 1, 0.5, 1);
-    }
-  } else if (id === 'bread') {
-    const toasted = eff === 'cooked';
-    add(new THREE.BoxGeometry(0.3, 0.05, 0.22), M(toasted ? 0xc98d4e : 0xe8c07a), 0, 0.03, 0);
-    if (toasted) {
-      for (let i = -1; i <= 1; i++) {
-        add(new THREE.BoxGeometry(0.26, 0.012, 0.03), M(0x8a5a2e), 0, 0.058, i * 0.06);
-      }
-    }
-  } else if (id === 'egg') {
-    const fried = eff === 'cooked';
-    add(new THREE.SphereGeometry(fried ? 0.17 : 0.12, 16, 12), M(0xfff6e8, 0.6), 0, 0.03, 0, 0, 0, 0, 1, 0.32, 1);
-    add(new THREE.SphereGeometry(0.055, 12, 10), M(0xffb52e, 0.5), 0, 0.075, 0);
-  } else if (id === 'patty') {
-    const grilled = eff === 'cooked';
-    add(new THREE.CylinderGeometry(0.14, 0.14, 0.05, 18), M(grilled ? 0x6e4429 : 0x9a6a45), 0, 0.03, 0);
-    if (grilled) {
-      add(new THREE.BoxGeometry(0.24, 0.012, 0.035), M(0x4a2e1a), 0, 0.058, 0, 0, 0.6, 0);
-      add(new THREE.BoxGeometry(0.24, 0.012, 0.035), M(0x4a2e1a), 0, 0.058, 0, 0, -0.6, 0);
-    }
-  } else if (id === 'cheese') {
-    add(new THREE.BoxGeometry(0.22, 0.025, 0.22), M(0xf2b84b, 0.6), 0, 0.015, 0, 0, 0.6, 0);
-  }
-
-  // Ingredients without a bespoke model still show their real shape.
-  if (g.children.length === 0) {
-    const morsel = createFoodMorsel(id, 0.68);
-    morsel.position.y = 0.16;
-    g.add(morsel);
-  }
-
-  if (state === 'burnt') {
-    g.traverse(o => { if (o.isMesh) o.material = M(0x2a2320, 0.95); });
-  }
-  return g;
-}
-
+// Every ingredient uses its procedural morsel model, matching the stir bowl
+// and plate reveal.
 export function createFood(id) {
   const holder = new THREE.Group();
-  const build = state => {
-    while (holder.children.length) holder.remove(holder.children[0]);
-    holder.add(foodMesh(id, state));
-  };
-  build('raw');
-  holder.setState = build;
+  const morsel = createFoodMorsel(id, 0.68);
+  morsel.position.y = 0.16;
+  holder.add(morsel);
   return holder;
 }
 
