@@ -165,3 +165,54 @@ export function evaluateDish(ingredients, methods) {
     isKnown: false,
   };
 }
+
+export const FRIENDS = [
+  {
+    id: 'maple',
+    name: 'Maple',
+    emoji: '🦊',
+    palette: { shirt: 0xd97a54, hair: 0x8c4a27, skin: 0xf5d0b5 },
+    greeting: "Good morning! The garden smelled lovely today.",
+    wants: [
+      { text: "I've been craving something with carrots…", check: (ings) => ings.includes('carrot') },
+      { text: "Something fresh and garden-y sounds wonderful.", check: (ings) => ings.some(i => ['carrot','tomato','herb','mushroom'].includes(i)) },
+    ],
+    quotes: [
+      "This tasted like rainy days at my grandmother's.",
+      "So fresh! You can really taste the care you put in.",
+    ],
+    gifts: ['carrot', 'herb', 'tomato'],
+  },
+  {
+    id: 'barnaby',
+    name: 'Barnaby',
+    emoji: '🐻',
+    palette: { shirt: 0x6b8e6b, hair: 0x5c4033, skin: 0xe6b89c },
+    greeting: "Hello, friend! What's simmering in your kitchen?",
+    wants: [
+      { text: "I feel like a nice hearty dish today.", check: (ings) => ings.some(i => ['beef','chicken','potato','tofu'].includes(i)) },
+      { text: "Something warm and comforting would be lovely.", check: (_ings, methods) => methods.includes('boil') || methods.includes('cook') },
+    ],
+    quotes: [
+      "Warm right down to my toes. Thank you!",
+      "A true comfort meal. I'll remember this one.",
+    ],
+    gifts: ['potato', 'broth', 'mushroom'],
+  },
+  {
+    id: 'pip',
+    name: 'Pip',
+    emoji: '🐰',
+    palette: { shirt: 0xf2b880, hair: 0xf7e7ce, skin: 0xffe0cc },
+    greeting: "Hi there! I just finished my morning walk.",
+    wants: [
+      { text: "Ooh, something golden and toasty sounds nice!", check: (ings) => ings.includes('bread') || ings.includes('cheese') },
+      { text: "Surprise me! Anything homemade is a treat.", check: () => true },
+    ],
+    quotes: [
+      "Golden, cozy, and made with love!",
+      "You always know how to brighten my day.",
+    ],
+    gifts: ['bread', 'butter', 'egg', 'cheese'],
+  },
+];

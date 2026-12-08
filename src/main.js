@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { INGREDIENTS, RECIPES, evaluateDish } from './recipes.js';
+import { INGREDIENTS, RECIPES, FRIENDS, evaluateDish } from './recipes.js';
 import { sfx } from './audio.js';
 import {
   buildKitchen,
   createChef,
+  createCustomer,
   createFood,
   createDish,
   Particles,
@@ -18,6 +19,10 @@ const hud = $('hud');
 const dishesEl = $('dishes-count');
 const bookProgressEl = $('book-progress');
 const prepTrayEl = $('prep-tray');
+const friendBannerEl = $('friend-banner');
+const friendAvatarEl = $('friend-avatar');
+const friendNameEl = $('friend-name');
+const friendWantEl = $('friend-want');
 const hintEl = $('hint');
 const ingBarEl = $('ing-bar');
 const floatersEl = $('floaters');
@@ -80,11 +85,34 @@ const particles = new Particles(scene);
 /* ---------------- Game State ---------------- */
 let playing = false;
 let dishesMade = 0;
-let discovered = new Set();
+let cookbook = {};
 try {
-  const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-  if (Array.isArray(saved)) discovered = new Set(saved);
+  const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+  if (saved && typeof saved === 'object' && !Array.isArray(saved)) cookbook = saved;
 } catch { /* ignore */ }
+
+let currentFriend = null; // { def, want, mesh }
+
+function inviteFriend() {
+  if (currentFriend?.mesh) scene.remove(currentFriend.mesh);
+  const def = FRIENDS[Math.floor(Math.random() * FRIENDS.length)];
+  const want = def.wants[Math.floor(Math.random() * def.wants.length)];
+  const mesh = createCustomer(def.palette);
+  mesh.position.set(0, 0, 1.35);
+  mesh.rotation.y = Math.PI;
+  scene.add(mesh);
+  currentFriend = { def, want, mesh };
+  friendAvatarEl.textContent = def.emoji;
+  friendNameEl.textContent = def.name;
+  friendWantEl.textContent = `"${want.text}"`;
+  friendBannerEl.classList.remove('hidden');
+}
+
+function saveCookbook() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(cookbook));
+  } catch { /* ignore */ }
+}
 
 const prep = {
   ingredients: [], // array of ingredient ids
@@ -123,7 +151,8 @@ function addFloater(text, color = '#4a3525') {
 
 function updateHUD() {
   dishesEl.textContent = String(dishesMade);
-  bookProgressEl.textContent = `${discovered.size}/${RECIPES.length}`;
+  const permanentCount = Object.values(cookbook).filter(e => e.count >= 2).length;
+  bookProgressEl.textContent = `${permanentCount}/${RECIPES.length}`;
 
   if (prep.ingredients.length === 0) {
     prepTrayEl.classList.add('hidden');
@@ -232,16 +261,44 @@ function doAction(act) {
     particles.burst(dishMesh.position, result.color, 16);
     setTimeout(() => scene.remove(dishMesh), 1800);
 
-    if (result.discoveredId && !discovered.has(result.discoveredId)) {
-      discovered.add(result.discoveredId);
-      saveDiscovered();
-      sfx.perfect();
-      showToast(`✨ New Recipe Discovered: ${result.emoji} ${result.name}!`);
-      addFloater(`📖 ${result.name}!`, '#d9534f');
+    // Friend reaction & gift
+    let friendMsg = '';
+    if (currentFriend) {
+      const matched = currentFriend.want.check(prep.ingredients, prep.methods);
+      const quote = currentFriend.def.quotes[Math.floor(Math.random() * currentFriend.def.quotes.length)];
+      const giftId = currentFriend.def.gifts[Math.floor(Math.random() * currentFriend.def.gifts.length)];
+      if (matched) {
+        addFloater(`💖 ${currentFriend.def.name} loved it!`, '#d9534f');
+        friendMsg = `${currentFriend.def.emoji} ${currentFriend.def.name}: "${quote}" (Gifted ${INGREDIENTS[giftId].emoji} ${INGREDIENTS[giftId].name}!)`;
+      } else {
+        addFloater(`😊 ${currentFriend.def.name} enjoyed it!`, '#3c763d');
+        friendMsg = `${currentFriend.def.emoji} ${currentFriend.def.name} enjoyed your ${result.name}!`;
+      }
+      if (result.discoveredId) {
+        const entry = cookbook[result.discoveredId] || { count: 0, quote: null };
+        entry.count += 1;
+        if (!entry.quote) entry.quote = `${currentFriend.def.name}: "${quote}"`;
+        cookbook[result.discoveredId] = entry;
+        saveCookbook();
+      }
+      setTimeout(inviteFriend, 2600);
+    }
+
+    if (result.discoveredId) {
+      const count = cookbook[result.discoveredId]?.count || 1;
+      if (count === 1) {
+        sfx.perfect();
+        showToast(`📝 New Sketch: ${result.emoji} ${result.name}! Cook again to bloom!`);
+      } else if (count === 2) {
+        sfx.perfect();
+        showToast(`🌸 Permanent Page Unlocked: ${result.emoji} ${result.name}!`);
+      } else {
+        sfx.happy();
+        showToast(friendMsg || `Served ${result.emoji} ${result.name}!`);
+      }
     } else {
       sfx.happy();
-      showToast(`Served ${result.emoji} ${result.name}!`);
-      addFloater(`${result.emoji} Delicious!`, '#3c763d');
+      showToast(friendMsg || `Served ${result.emoji} ${result.name}!`);
     }
 
     clearPrep();
@@ -254,15 +311,21 @@ function doAction(act) {
 function renderRecipeBook() {
   recipeGridEl.innerHTML = '';
   for (const r of RECIPES) {
-    const unlocked = discovered.has(r.id);
+    const entry = cookbook[r.id];
+    const count = entry?.count || 0;
+    const isPerm = count >= 2;
+    const isTemp = count === 1;
     const card = document.createElement('div');
-    card.className = `recipe-item ${unlocked ? '' : 'locked'}`;
+    card.className = `recipe-item ${isPerm ? '' : isTemp ? 'temp' : 'locked'}`;
     card.innerHTML = `
       <div class="r-top">
-        <span>${unlocked ? r.emoji : '❓'}</span>
-        <span>${unlocked ? r.name : 'Undiscovered Recipe'}</span>
+        <span>${count > 0 ? r.emoji : '❓'}</span>
+        <span>${count > 0 ? r.name : 'Undiscovered Recipe'}</span>
       </div>
       <div class="r-hint">${r.hint}</div>
+      ${isTemp ? '<div class="r-badge">📝 Temporary Sketch (1/2)</div>' : ''}
+      ${isPerm ? '<div class="r-badge">🌸 Permanent Page</div>' : ''}
+      ${isPerm && entry?.quote ? `<div class="r-quote">"${entry.quote}"</div>` : ''}
     `;
     recipeGridEl.appendChild(card);
   }
@@ -285,6 +348,7 @@ $('play-btn').addEventListener('click', () => {
   startScreen.classList.add('hidden');
   hud.classList.remove('hidden');
   playing = true;
+  inviteFriend();
   updateHUD();
 });
 
