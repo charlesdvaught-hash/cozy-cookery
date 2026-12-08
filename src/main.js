@@ -65,7 +65,8 @@ window.addEventListener('resize', () => {
 });
 
 // Lighting
-scene.add(new THREE.AmbientLight(0xfff5e8, 0.85));
+scene.add(new THREE.AmbientLight(0xfff5e8, 0.75));
+scene.add(new THREE.HemisphereLight(0xfff5e6, 0xd4a373, 0.55));
 const sun = new THREE.DirectionalLight(0xfff0d6, 1.25);
 sun.position.set(6, 11, 7);
 sun.castShadow = true;

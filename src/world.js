@@ -323,6 +323,26 @@ export function buildKitchen(scene) {
   scene.add(boardGroup);
   tapTargets.push(boardGroup);
 
+  // prep bowl + wooden spoon
+  const bowlGroup = new THREE.Group();
+  bowlGroup.add(mesh(new THREE.CylinderGeometry(0.42, 0.26, 0.28, 22), M(0xfff5e4, 0.4), 0, 0.14, 0));
+  const spoon = mesh(new THREE.CylinderGeometry(0.025, 0.02, 0.55, 8), M(0xb87d4b, 0.7), 0.12, 0.28, 0);
+  spoon.rotation.z = -0.5;
+  bowlGroup.add(spoon);
+  bowlGroup.position.set(STATION_X.bowl, COUNTER_TOP, -4.6);
+  bowlGroup.userData.tap = { type: 'bowl' };
+  scene.add(bowlGroup);
+  tapTargets.push(bowlGroup);
+
+  // simmering pot
+  const potGroup = new THREE.Group();
+  potGroup.add(mesh(new THREE.CylinderGeometry(0.4, 0.36, 0.36, 22), M(0xc96a32, 0.45), 0, 0.18, 0));
+  potGroup.add(mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.03, 20), M(0xe6b86a, 0.3), 0, 0.32, 0));
+  potGroup.position.set(STATION_X.pot, COUNTER_TOP, -4.6);
+  potGroup.userData.tap = { type: 'pot' };
+  scene.add(potGroup);
+  tapTargets.push(potGroup);
+
   // stove with two burners + pans
   const stoveGroup = new THREE.Group();
   stoveGroup.add(mesh(new THREE.BoxGeometry(1.7, 0.1, 1.05), M(0x3c3c44, 0.5), 0, 0.05, 0));
