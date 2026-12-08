@@ -161,6 +161,26 @@ function addFloater(text, color = '#4a3525') {
   setTimeout(() => el.remove(), 1200);
 }
 
+/* ---------- first-run coach marks ---------- */
+const TUT_KEY = 'cozy_cookery_tut_v1';
+let tutStep = localStorage.getItem(TUT_KEY) ? -1 : 0; // 0 add → 1 prepare → 2 plate → -1 done
+
+function setCoach(sel) {
+  document.querySelectorAll('.coach-pulse').forEach((el) => el.classList.remove('coach-pulse'));
+  if (sel) document.querySelector(sel)?.classList.add('coach-pulse');
+}
+
+function tutAdvance(event) {
+  if (tutStep < 0) return;
+  if (event === 'added' && tutStep === 0) { tutStep = 1; setCoach('.act-btn[data-act="chop"]'); }
+  else if (event === 'method' && tutStep === 1) { tutStep = 2; setCoach('.act-btn[data-act="plate"]'); }
+  else if (event === 'served') {
+    tutStep = -1;
+    setCoach(null);
+    try { localStorage.setItem(TUT_KEY, '1'); } catch { /* ignore */ }
+  }
+}
+
 function updateHUD() {
   coinsEl.textContent = String(coins);
   dishesEl.textContent = String(dishesMade);
@@ -169,7 +189,7 @@ function updateHUD() {
 
   if (prep.ingredients.length === 0) {
     prepTrayEl.classList.add('hidden');
-    hintEl.textContent = 'Tap ingredients below to start cooking!';
+    hintEl.textContent = tutStep === 0 ? 'Tap an ingredient — or drag it up onto the counter!' : 'Tap ingredients below to start cooking!';
   } else {
     prepTrayEl.classList.remove('hidden');
     prepTrayEl.innerHTML = '';
@@ -179,7 +199,11 @@ function updateHUD() {
       chip.textContent = `${INGREDIENTS[id].emoji} ${INGREDIENTS[id].name}`;
       prepTrayEl.appendChild(chip);
     }
-    if (prep.methods.length === 0) {
+    if (tutStep === 1) {
+      hintEl.textContent = 'Nice! Now tap a station — Chop, Stir, Boil, or Cook.';
+    } else if (tutStep === 2) {
+      hintEl.textContent = 'Tap 🍽️ Plate & Taste to serve your dish!';
+    } else if (prep.methods.length === 0) {
       hintEl.textContent = 'Now chop, stir, boil, or cook your ingredients!';
     } else {
       hintEl.textContent = `Prepared (${prep.methods.join(' → ')}). Add more or Plate & Taste!`;
@@ -217,6 +241,7 @@ function addIngredient(id) {
   prep.meshes.push(food);
 
   particles.burst(food.position, INGREDIENTS[id].color, 6);
+  tutAdvance('added');
   updateHUD();
 }
 
@@ -265,6 +290,7 @@ function doAction(act) {
     addFloater('🍳 Sizzling!');
   } else if (act === 'plate') {
     chefTargetX = STATION_X.plate;
+    tutAdvance('served');
     const result = evaluateDish(prep.ingredients, prep.methods);
     dishesMade += 1;
 
@@ -320,6 +346,7 @@ function doAction(act) {
     return;
   }
 
+  tutAdvance('method');
   updateHUD();
 }
 
@@ -356,6 +383,43 @@ for (const [id, def] of Object.entries(INGREDIENTS)) {
   ingBarEl.appendChild(btn);
 }
 
+/* ---------------- Drag ingredients onto the counter ---------------- */
+const dragHintEl = $('drag-hint');
+let ingDrag = null; // { id, x0, y0, ghost }
+
+ingBarEl.addEventListener('pointerdown', (e) => {
+  const btn = e.target.closest('.ing-btn');
+  if (!btn || !playing) return;
+  ingDrag = { id: btn.dataset.id, x0: e.clientX, y0: e.clientY, ghost: null };
+});
+window.addEventListener('pointermove', (e) => {
+  if (!ingDrag) return;
+  const dx = e.clientX - ingDrag.x0;
+  const dy = e.clientY - ingDrag.y0;
+  if (!ingDrag.ghost && dy < -12 && Math.abs(dy) > Math.abs(dx)) {
+    ingDrag.ghost = document.createElement('div');
+    ingDrag.ghost.className = 'drag-ghost';
+    ingDrag.ghost.textContent = INGREDIENTS[ingDrag.id].emoji;
+    document.body.appendChild(ingDrag.ghost);
+    dragHintEl.classList.remove('hidden');
+  }
+  if (ingDrag.ghost) {
+    ingDrag.ghost.style.left = `${e.clientX}px`;
+    ingDrag.ghost.style.top = `${e.clientY}px`;
+  }
+});
+function endIngDrag(e) {
+  if (!ingDrag) return;
+  if (ingDrag.ghost) {
+    if (e.clientY < ingBarEl.getBoundingClientRect().top - 8) addIngredient(ingDrag.id);
+    ingDrag.ghost.remove();
+    dragHintEl.classList.add('hidden');
+  }
+  ingDrag = null;
+}
+window.addEventListener('pointerup', endIngDrag);
+window.addEventListener('pointercancel', endIngDrag);
+
 /* ---------------- UI Events ---------------- */
 $('play-btn').addEventListener('click', () => {
   initAudio();
@@ -364,6 +428,7 @@ $('play-btn').addEventListener('click', () => {
   hud.classList.remove('hidden');
   playing = true;
   inviteFriend();
+  if (tutStep === 0) setCoach('.ing-btn[data-id="carrot"]');
   updateHUD();
 });
 

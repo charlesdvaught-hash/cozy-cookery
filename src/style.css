@@ -255,11 +255,40 @@ button { font-family: var(--font); cursor: pointer; }
 
 /* ---------- hint + ingredient bar ---------- */
 
-#hint {
-  position: fixed;
-  bottom: calc(104px + env(safe-area-inset-bottom));
+#top-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(10px + env(safe-area-inset-top)) 12px 8px;
+  pointer-events: auto;
+}
+.hud-left { display: flex; align-items: center; gap: 8px; }
+.hud-right { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+#title-pill {
+  position: absolute;
   left: 50%;
   transform: translateX(-50%);
+  top: calc(12px + env(safe-area-inset-top));
+}
+
+/* ---------- bottom stack: hint + stations + ingredients ---------- */
+
+#bottom-stack {
+  position: fixed;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  z-index: 20;
+  pointer-events: none;
+}
+#bottom-stack > * { pointer-events: auto; }
+#bottom-stack > #hint { pointer-events: none; }
+
+#hint {
   background: rgba(61, 44, 41, 0.82);
   color: #fff8ec;
   font-weight: 700;
@@ -268,18 +297,12 @@ button { font-family: var(--font); cursor: pointer; }
   border-radius: 999px;
   border: 2px solid rgba(255, 255, 255, 0.25);
   white-space: nowrap;
-  z-index: 5;
-  pointer-events: none;
   max-width: 92vw;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-#ingredient-bar {
-  position: fixed;
-  bottom: calc(10px + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
+#ing-bar {
   display: flex;
   gap: 10px;
   padding: 10px;
@@ -294,12 +317,14 @@ button { font-family: var(--font); cursor: pointer; }
   scrollbar-width: none;
 }
 
-#ingredient-bar::-webkit-scrollbar { display: none; }
+#ing-bar::-webkit-scrollbar { display: none; }
+#ing-bar { touch-action: pan-x; }
 
 .ing-btn {
   width: 62px;
   height: 62px;
   flex: 0 0 62px;
+  touch-action: pan-x;
   border: none;
   border-radius: 18px;
   background: linear-gradient(180deg, #ffffff, #ffeeda);
@@ -601,17 +626,17 @@ button { font-family: var(--font); cursor: pointer; }
 
 @media (max-width: 640px) {
   .pill { font-size: 13px; padding: 5px 10px; }
+  #title-pill { display: none; }
+  #top-bar { padding-left: 8px; padding-right: 8px; gap: 5px; flex-wrap: wrap; }
+  .hud-left, .hud-right { gap: 5px; }
+  .hud-right .btn-pill { font-size: 12px; padding: 5px 8px; }
   .icon-btn { width: 36px; height: 36px; flex-basis: 36px; font-size: 15px; }
-  .timer-wrap { height: 26px; }
-  .ticket { min-width: 112px; padding: 5px 10px 5px 5px; }
-  .t-avatar { width: 32px; height: 32px; flex-basis: 32px; font-size: 18px; }
-  .t-name { font-size: 11px; }
   .ing-btn { width: 54px; height: 54px; flex-basis: 54px; border-radius: 15px; }
   .ing-emoji { font-size: 23px; }
-  #hint { font-size: 12px; bottom: calc(92px + env(safe-area-inset-bottom)); }
+  #hint { font-size: 12px; }
+  .act-btn { font-size: 13px; padding: 7px 11px; }
   .panel h1 { font-size: 32px; }
   .panel { padding: 22px 20px 20px; }
-  .station-bar { width: 92px; }
 }
 
 /* Calm Cozy Cooking additions */
@@ -633,9 +658,8 @@ button { font-family: var(--font); cursor: pointer; }
 }
 
 #station-actions {
-  position: fixed; bottom: 92px; left: 50%; transform: translateX(-50%);
   display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;
-  z-index: 20; pointer-events: auto; max-width: 95vw;
+  max-width: 95vw;
 }
 .act-btn {
   font-family: 'Fredoka', sans-serif; font-size: 14px; font-weight: 600;
@@ -675,5 +699,29 @@ button { font-family: var(--font); cursor: pointer; }
 .friend-name { font-weight: 700; font-size: 14px; color: #4a3525; }
 .friend-want { font-size: 12px; color: #7a604e; font-style: italic; line-height: 1.25; }
 .recipe-item.temp { border-style: dashed; background: #fffdf8; }
+
+/* ---------- drag & coach marks ---------- */
+#drag-hint {
+  position: fixed; top: 42%; left: 50%; transform: translateX(-50%);
+  border: 2.5px dashed #ff9d5c; color: #a4552d; background: rgba(255, 248, 238, 0.94);
+  font-weight: 700; font-size: 15px; padding: 10px 20px; border-radius: 16px;
+  z-index: 40; pointer-events: none;
+}
+.drag-ghost {
+  position: fixed; z-index: 100; pointer-events: none; font-size: 38px;
+  transform: translate(-50%, -70%); filter: drop-shadow(0 6px 8px rgba(0,0,0,0.3));
+}
+@keyframes coachPulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(255, 190, 60, 0.95), 0 4px 0 #e8dcc8; }
+  50% { box-shadow: 0 0 0 9px rgba(255, 190, 60, 0.35), 0 4px 0 #e8dcc8; }
+}
+.coach-pulse { animation: coachPulse 1s ease-in-out infinite; }
+
 .recipe-item .r-badge { font-size: 11px; font-weight: 700; color: #c96a32; margin-top: 2px; }
 .recipe-item .r-quote { font-size: 11px; font-style: italic; color: #6b8e6b; margin-top: 2px; }
+
+/* ---------- small-screen overrides (must come last: base rules above would otherwise win) ---------- */
+@media (max-width: 640px) {
+  #friend-banner { top: 100px; left: 8px; right: 8px; max-width: none; padding: 6px 10px; }
+  #prep-tray { top: 186px; }
+}
