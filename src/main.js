@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { INGREDIENTS, RECIPES, FRIENDS, evaluateDish } from './recipes.js';
 import { sfx, initAudio, setMuted, isMuted } from './audio.js';
+import { openMinigame } from './minigames.js';
 import {
   buildKitchen,
   createChef,
@@ -131,7 +132,9 @@ const prep = {
   chopped: false,
   methods: [],     // 'chop' | 'stir' | 'boil' | 'cook'
   meshes: [],      // 3D food meshes on counter
+  quality: {},     // act -> minigame score 0-100
 };
+let minigameOpen = false;
 
 let chefTargetX = 0;
 let chefAnimTimer = 0;
@@ -217,6 +220,7 @@ function clearPrep() {
   prep.chopped = false;
   prep.methods = [];
   prep.meshes = [];
+  prep.quality = {};
   updateHUD();
 }
 
@@ -246,49 +250,22 @@ function addIngredient(id) {
 }
 
 function doAction(act) {
-  if (!playing) return;
+  if (!playing || minigameOpen) return;
   if (prep.ingredients.length === 0) {
     showToast('Pick some ingredients first!');
     return;
   }
 
-  if (act === 'chop') {
-    chefTargetX = STATION_X.board;
-    chefAnimType = 'chop';
-    chefAnimTimer = 0.5;
-    sfx.chop();
-    prep.chopped = true;
-    if (!prep.methods.includes('chop')) prep.methods.push('chop');
-    for (const m of prep.meshes) {
-      m.scale.set(0.85, 0.55, 0.85);
-      particles.burst(m.position, 0xfff0d6, 5);
-    }
-    addFloater('🔪 Chopped!');
-  } else if (act === 'stir') {
-    chefTargetX = STATION_X.bowl;
-    chefAnimType = 'chop';
-    chefAnimTimer = 0.5;
-    sfx.pop();
-    if (!prep.methods.includes('stir')) prep.methods.push('stir');
-    particles.burst(new THREE.Vector3(STATION_X.bowl, COUNTER_TOP + 0.3, -2.4), 0xffe066, 8);
-    addFloater('🥣 Stirred!');
-  } else if (act === 'boil') {
-    chefTargetX = STATION_X.pot;
-    chefAnimType = 'chop';
-    chefAnimTimer = 0.6;
-    sfx.ding();
-    if (!prep.methods.includes('boil')) prep.methods.push('boil');
-    particles.burst(new THREE.Vector3(STATION_X.pot, COUNTER_TOP + 0.5, -2.5), 0xffffff, 12);
-    addFloater('🍲 Simmering!');
-  } else if (act === 'cook') {
-    chefTargetX = STATION_X.skillet;
-    chefAnimType = 'chop';
-    chefAnimTimer = 0.6;
-    sfx.coin();
-    if (!prep.methods.includes('cook')) prep.methods.push('cook');
-    particles.burst(new THREE.Vector3(STATION_X.skillet, COUNTER_TOP + 0.4, -2.5), 0xffb347, 10);
-    addFloater('🍳 Sizzling!');
-  } else if (act === 'plate') {
+  if (act !== 'plate') {
+    minigameOpen = true;
+    openMinigame(act, prep.ingredients, {
+      onDone: (score) => { minigameOpen = false; applyMethod(act, score); },
+      onSkip: () => { minigameOpen = false; applyMethod(act, 50); },
+    });
+    return;
+  }
+
+  if (act === 'plate') {
     chefTargetX = STATION_X.plate;
     tutAdvance('served');
     const result = evaluateDish(prep.ingredients, prep.methods);
@@ -342,10 +319,54 @@ function doAction(act) {
       showToast(friendMsg || `Served ${result.emoji} ${result.name}!`);
     }
 
+    // careful play in the station minigames earns a little bonus
+    const qs = Object.values(prep.quality);
+    const avgQ = qs.length ? qs.reduce((a, b) => a + b, 0) / qs.length : 0;
+    const bonus = avgQ >= 80 ? 3 : avgQ >= 65 ? 2 : avgQ >= 50 ? 1 : 0;
+    if (bonus) { coins += bonus; addFloater(`⭐ Careful cooking! +${bonus} 🪙`, '#c96a32'); }
+
     clearPrep();
     return;
   }
+}
 
+function applyMethod(act, score) {
+  const praise = score >= 88 ? 'Perfect!' : score >= 72 ? 'Lovely!' : score >= 55 ? 'Nice!' : 'A bit rough…';
+  if (!prep.methods.includes(act)) prep.methods.push(act);
+  prep.quality[act] = score;
+  if (act === 'chop') {
+    chefTargetX = STATION_X.board;
+    chefAnimType = 'chop';
+    chefAnimTimer = 0.5;
+    sfx.chop();
+    prep.chopped = true;
+    for (const m of prep.meshes) {
+      m.scale.set(0.85, 0.55, 0.85);
+      particles.burst(m.position, 0xfff0d6, 5);
+    }
+    addFloater(`🔪 Chopped! ${praise}`);
+  } else if (act === 'stir') {
+    chefTargetX = STATION_X.bowl;
+    chefAnimType = 'chop';
+    chefAnimTimer = 0.5;
+    sfx.pop();
+    particles.burst(new THREE.Vector3(STATION_X.bowl, COUNTER_TOP + 0.3, -2.4), 0xffe066, 8);
+    addFloater(`🥣 Stirred! ${praise}`);
+  } else if (act === 'boil') {
+    chefTargetX = STATION_X.pot;
+    chefAnimType = 'chop';
+    chefAnimTimer = 0.6;
+    sfx.ding();
+    particles.burst(new THREE.Vector3(STATION_X.pot, COUNTER_TOP + 0.5, -2.5), 0xffffff, 12);
+    addFloater(`🍲 Simmered! ${praise}`);
+  } else if (act === 'cook') {
+    chefTargetX = STATION_X.skillet;
+    chefAnimType = 'chop';
+    chefAnimTimer = 0.6;
+    sfx.coin();
+    particles.burst(new THREE.Vector3(STATION_X.skillet, COUNTER_TOP + 0.4, -2.5), 0xffb347, 10);
+    addFloater(`🍳 Cooked! ${praise}`);
+  }
   tutAdvance('method');
   updateHUD();
 }
