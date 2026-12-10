@@ -8,6 +8,7 @@ import {
   createCustomer,
   createFood,
   createDish,
+  upgradeDishWithModel,
   Particles,
   STATION_X,
   COUNTER_TOP,
@@ -103,18 +104,20 @@ try {
   if (saved && typeof saved === 'object' && !Array.isArray(saved)) cookbook = saved;
 } catch { /* ignore */ }
 
-let currentFriend = null; // { def, want, mesh }
+let currentFriend = null; // { def, want, mesh, rig, jumpTimer }
+let lastFriendId = null;
 
 function inviteFriend() {
   if (currentFriend?.mesh) scene.remove(currentFriend.mesh);
-  const def = FRIENDS[Math.floor(Math.random() * FRIENDS.length)];
+  const pool = FRIENDS.length > 1 ? FRIENDS.filter((f) => f.id !== lastFriendId) : FRIENDS;
+  const def = pool[Math.floor(Math.random() * pool.length)];
+  lastFriendId = def.id;
   const want = def.wants[Math.floor(Math.random() * def.wants.length)];
-  const accs = ['bow', 'cap', 'flower'];
-  const rig = createCustomer({ body: def.palette.skin, belly: def.palette.shirt, acc: accs[FRIENDS.indexOf(def) % accs.length] });
-  rig.group.position.set(0, 0, 1.35);
-  rig.group.rotation.y = Math.PI;
+  const rig = createCustomer(def);
+  rig.group.position.set(0, 0, 0.85);
+  rig.group.rotation.y = 0.15;
   scene.add(rig.group);
-  currentFriend = { def, want, mesh: rig.group };
+  currentFriend = { def, want, mesh: rig.group, rig, jumpTimer: 0 };
   friendAvatarEl.textContent = def.emoji;
   friendNameEl.textContent = def.name;
   friendWantEl.textContent = `"${want.text}"`;
@@ -268,6 +271,8 @@ function doAction(act) {
 
   if (act === 'plate') {
     chefTargetX = STATION_X.plate;
+    chefAnimType = 'celebrate';
+    chefAnimTimer = 0.8;
     tutAdvance('served');
     const result = evaluateDish(prep.ingredients, prep.methods);
     dishesMade += 1;
@@ -280,7 +285,10 @@ function doAction(act) {
       const matched = currentFriend.want.check(prep.ingredients, prep.methods);
       const quote = currentFriend.def.quotes[Math.floor(Math.random() * currentFriend.def.quotes.length)];
       const giftId = currentFriend.def.gifts[Math.floor(Math.random() * currentFriend.def.gifts.length)];
+      currentFriend.jumpTimer = 1.25;
+      currentFriend.rig?.setBubble(matched ? '💖' : '😊');
       if (matched) {
+        particles.hearts(currentFriend.mesh.position.clone().add(new THREE.Vector3(0, 2.0, 0)));
         coins += 8;
         addFloater(`💖 ${currentFriend.def.name} loved it! +8 🪙`, '#d9534f');
         friendMsg = `${currentFriend.def.emoji} ${currentFriend.def.name}: "${quote}" (Gifted ${INGREDIENTS[giftId].emoji} ${INGREDIENTS[giftId].name}!)`;
@@ -329,8 +337,10 @@ function doAction(act) {
 
 function removePlateReveal() {
   if (!plateReveal) return;
+  plateReveal.mesh.userData.disposed = true;
   scene.remove(plateReveal.mesh);
   plateReveal.mesh.traverse((o) => {
+    if (o.userData?.sharedAsset) return;
     o.geometry?.dispose();
     if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose());
   });
@@ -344,6 +354,7 @@ function startPlateReveal(result, ingredients, methods) {
   dish.position.set(STATION_X.plate + 1.1, COUNTER_TOP + .12, -4.6);
   dish.scale.setScalar(1.45);
   for (const part of dish.userData.revealPieces) part.object.visible = false;
+  upgradeDishWithModel(dish, result.discoveredId || 'custom', ingredients);
   scene.add(dish);
   plateReveal = { mesh: dish, age: 0, sparkle: false, steamTimer: 0, color: result.color };
 }
@@ -354,7 +365,16 @@ function updatePlateReveal(dt) {
   reveal.age += dt;
   const slide = Math.min(1, reveal.age / .55);
   dish.position.x = STATION_X.plate + 1.1 * (1 - slide) ** 3;
-  dish.rotation.y = .15 * (1 - slide);
+  dish.rotation.y = dish.userData.heroModel ? reveal.age * 0.45 : .15 * (1 - slide);
+  if (dish.userData.heroModel) {
+    const hero = dish.userData.heroModel;
+    hero.age += dt;
+    const t = Math.min(1, hero.age / 0.45);
+    const bounce = Math.abs(Math.sin(t * Math.PI * 2)) * (1 - t) * 0.14;
+    hero.object.position.y = hero.y + (1 - t) ** 2 * 0.35 + bounce;
+    const pop = 0.55 + 0.45 * Math.min(1, t * 2.4) + Math.sin(t * Math.PI) * 0.08 * (1 - t);
+    hero.object.scale.copy(hero.scale).multiplyScalar(pop);
+  }
   dish.userData.revealPieces.forEach((part, i) => {
     const t = Math.max(0, Math.min(1, (reveal.age - .42 - i * .12) / .5));
     part.object.visible = t > 0;
@@ -365,7 +385,7 @@ function updatePlateReveal(dt) {
     part.object.rotation.z = part.rotation + (1 - t) * .35;
     part.object.scale.copy(part.scale).multiplyScalar(.65 + .35 * Math.min(1, t * 3));
   });
-  const assembledAt = .42 + dish.userData.revealPieces.length * .12 + .5;
+  const assembledAt = dish.userData.heroModel ? 0.65 : .42 + dish.userData.revealPieces.length * .12 + .5;
   if (!reveal.sparkle && reveal.age >= assembledAt) {
     reveal.sparkle = true;
     particles.sparkles(new THREE.Vector3(STATION_X.plate, COUNTER_TOP + .35, -4.6));
@@ -561,22 +581,58 @@ function animate(now) {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
 
-  // Smooth chef movement
+  // Smooth chef movement + whole-body procedural squash & stretch
   const dx = chefTargetX - chef.group.position.x;
   chef.group.position.x += dx * Math.min(1, dt * 7);
+  const chefRoot = chef.modelRoot || chef.group;
+  const breathe = Math.sin(now * 0.0032) * 0.018;
+
   if (Math.abs(dx) > 0.05) {
-    chef.group.position.y = Math.abs(Math.sin(now * 0.012)) * 0.08;
+    const hop = Math.abs(Math.sin(now * 0.015));
+    chefRoot.position.y = hop * 0.14;
+    chefRoot.scale.set(1 - hop * 0.06, 1 + hop * 0.08, 1 - hop * 0.06);
+    chefRoot.rotation.z = -Math.sign(dx) * 0.08;
+    const targetFace = Math.sign(dx) * 0.45;
+    chefRoot.rotation.y += (targetFace - chefRoot.rotation.y) * Math.min(1, dt * 10);
   } else {
-    chef.group.position.y = 0;
+    chefRoot.position.y = 0;
+    chefRoot.scale.set(1 - breathe * 0.4, 1 + breathe, 1 - breathe * 0.4);
+    chefRoot.rotation.z *= Math.max(0, 1 - dt * 10);
+    chefRoot.rotation.y += (0 - chefRoot.rotation.y) * Math.min(1, dt * 6);
   }
 
   if (chefAnimTimer > 0) {
     chefAnimTimer -= dt;
-    if (chefAnimType === 'chop') {
-      chef.armR.rotation.x = -0.8 + Math.sin(now * 0.03) * 0.6;
+    if (chefAnimType === 'celebrate') {
+      const jump = Math.abs(Math.sin(now * 0.018));
+      chefRoot.position.y = jump * 0.28;
+      chefRoot.scale.set(1 - jump * 0.07, 1 + jump * 0.12, 1 - jump * 0.07);
+    } else if (chefAnimType === 'chop') {
+      const pulse = Math.sin(now * 0.032);
+      chefRoot.rotation.x = 0.14 + pulse * 0.12;
+      chefRoot.scale.set(1 + pulse * 0.04, 1 - pulse * 0.06, 1 + pulse * 0.04);
+      chef.armR.rotation.x = -0.8 + pulse * 0.6;
     }
   } else {
+    chefRoot.rotation.x *= Math.max(0, 1 - dt * 10);
     chef.armR.rotation.x = 0;
+  }
+
+  // Townsfolk guest idle breathing + happy serve jump
+  if (currentFriend?.rig?.modelRoot) {
+    const guestRoot = currentFriend.rig.modelRoot;
+    const gBreathe = Math.sin(now * 0.0028 + 1.4) * 0.02;
+    if (currentFriend.jumpTimer > 0) {
+      currentFriend.jumpTimer -= dt;
+      const j = Math.abs(Math.sin(now * 0.017));
+      guestRoot.position.y = j * 0.32;
+      guestRoot.scale.set(1 - j * 0.08, 1 + j * 0.12, 1 - j * 0.08);
+      guestRoot.rotation.z = Math.sin(now * 0.02) * 0.1;
+    } else {
+      guestRoot.position.y = 0;
+      guestRoot.scale.set(1 - gBreathe * 0.4, 1 + gBreathe, 1 - gBreathe * 0.4);
+      guestRoot.rotation.z *= Math.max(0, 1 - dt * 10);
+    }
   }
 
   updatePlateReveal(dt);
