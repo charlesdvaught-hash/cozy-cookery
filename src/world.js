@@ -661,6 +661,30 @@ export function upgradeDishWithModel(dishGroup, recipeId, ingredients = []) {
         scale: model.scale.clone(),
         age: 0,
       };
+
+      // Ingredient slots: each unique solid the player used keeps a small
+      // morsel seat around the hero model, so recipe variants still show
+      // what actually went into the dish.
+      const solids = [...new Set(ingredients.filter((id) => id !== 'broth'))];
+      const ringR = spec.needsPlate ? 0.3 : spec.span * 0.62 + 0.02;
+      dishGroup.userData.revealPieces = solids.map((id, i) => {
+        const angle = i * 2.399 + 0.7;
+        const morsel = createFoodMorsel(id, 0.14);
+        morsel.position.set(
+          Math.cos(angle) * ringR,
+          baseY + 0.04 + (i % 2) * 0.025,
+          Math.sin(angle) * ringR
+        );
+        morsel.rotation.y = angle;
+        morsel.visible = false;
+        dishGroup.add(morsel);
+        return {
+          object: morsel,
+          y: morsel.position.y,
+          scale: morsel.scale.clone(),
+          rotation: morsel.rotation.z,
+        };
+      });
     })
     .catch((err) => {
       console.warn('Failed to load dish GLB:', spec.path, err);
