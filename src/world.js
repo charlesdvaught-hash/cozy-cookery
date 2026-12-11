@@ -1,6 +1,7 @@
 // 3D world building for Cozy Cookery 3D — kitchen, characters, food, particles.
 import * as THREE from 'three';
 import { createFoodMorsel } from './food-morsel.js';
+import { loadModel, getDishModelSpec } from './models.js';
 
 /* ---------------- helpers ---------------- */
 
@@ -501,79 +502,31 @@ function plateMesh() {
 
 export function createChef() {
   const g = new THREE.Group();
-  const skin = M(0xf2c9a0, 0.7);
-  const shirt = M(0xffffff, 0.8);
-  const apron = M(0xe8836b, 0.85);
-  const pants = M(0x5a6b8a, 0.85);
-  const hatM = M(0xffffff, 0.7);
-  const hair = M(0x6b4a2f, 0.85);
+  g.position.set(0, 0, -2.5);
 
-  // legs + shoes
-  g.add(mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.4, 10), pants, -0.13, 0.2, 0));
-  g.add(mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.4, 10), pants, 0.13, 0.2, 0));
-  g.add(mesh(new THREE.BoxGeometry(0.16, 0.08, 0.26), M(0x4a3a2a, 0.7), -0.13, 0.04, 0.04));
-  g.add(mesh(new THREE.BoxGeometry(0.16, 0.08, 0.26), M(0x4a3a2a, 0.7), 0.13, 0.04, 0.04));
+  const modelRoot = new THREE.Group();
+  g.add(modelRoot);
 
-  // body + apron
-  g.add(mesh(new THREE.CapsuleGeometry(0.3, 0.35, 6, 14), shirt, 0, 0.85, 0));
-  g.add(mesh(new THREE.BoxGeometry(0.42, 0.5, 0.06), apron, 0, 0.78, 0.26));
-
-  // arms (pivot at shoulder)
-  const makeArm = side => {
-    const arm = new THREE.Group();
-    arm.position.set(0.36 * side, 1.08, 0);
-    arm.add(mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.42, 10), shirt, 0, -0.21, 0));
-    arm.add(mesh(new THREE.SphereGeometry(0.08, 10, 8), skin, 0, -0.44, 0));
-    g.add(arm);
-    return arm;
-  };
-  const armL = makeArm(-1);
-  const armR = makeArm(1);
-
-  // knife in right hand (shown while chopping)
-  const knife = new THREE.Group();
-  knife.add(mesh(new THREE.BoxGeometry(0.05, 0.05, 0.22), M(0x8a5a3b, 0.7), 0, 0, 0.1));
-  knife.add(mesh(new THREE.BoxGeometry(0.015, 0.1, 0.3), M(0xd9dde2, 0.35), 0, -0.04, -0.18));
-  knife.position.set(0, -0.46, 0.05);
-  knife.rotation.x = Math.PI / 2;
-  knife.visible = false;
-  armR.add(knife);
-
-  // head
-  const head = new THREE.Group();
-  head.position.set(0, 1.42, 0);
-  head.add(mesh(new THREE.SphereGeometry(0.3, 20, 16), skin, 0, 0, 0));
-  const hairCap = mesh(new THREE.SphereGeometry(0.305, 20, 16), hair, 0, 0.07, -0.03);
-  hairCap.scale.set(1, 0.85, 1);
-  head.add(hairCap);
-  [-0.11, 0.11].forEach(x => {
-    head.add(mesh(new THREE.SphereGeometry(0.035, 8, 8), M(0x2b2b2b, 0.4), x, 0.02, 0.27));
-  });
-  [-0.18, 0.18].forEach(x => {
-    const b = mesh(new THREE.SphereGeometry(0.05, 8, 8), M(0xff9d9d, 0.8), x, -0.06, 0.24);
-    b.scale.set(1, 0.6, 0.4);
-    head.add(b);
-  });
-  const mouth = mesh(new THREE.TorusGeometry(0.07, 0.016, 8, 16, Math.PI), M(0x8a4a3a, 0.6), 0, -0.06, 0.27);
-  mouth.rotation.z = Math.PI;
-  head.add(mouth);
-
-  // chef hat
-  const hat = new THREE.Group();
-  hat.position.set(0, 0.24, 0);
-  hat.add(mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.16, 14), hatM, 0, 0.02, 0));
-  const hatTop = mesh(new THREE.SphereGeometry(0.24, 16, 12), hatM, 0, 0.16, 0);
-  hatTop.scale.set(1, 0.75, 1);
-  hat.add(hatTop);
-  head.add(hat);
-  g.add(head);
-
-  // where held items attach
+  // Backwards-compatible stub anchors
+  const armL = new THREE.Object3D();
+  const armR = new THREE.Object3D();
+  const head = new THREE.Object3D();
+  const knife = new THREE.Object3D();
   const holdAnchor = new THREE.Object3D();
   holdAnchor.position.set(0, 1.0, 0.52);
   g.add(holdAnchor);
 
-  return { group: g, armL, armR, head, holdAnchor, knife };
+  if (typeof window !== 'undefined') {
+    loadModel('models/characters/cozy-villager-baker.glb', { targetHeight: 1.95 })
+      .then((baker) => {
+        modelRoot.add(baker);
+      })
+      .catch((err) => {
+        console.warn('Failed to load baker GLB:', err);
+      });
+  }
+
+  return { group: g, modelRoot, armL, armR, head, holdAnchor, knife };
 }
 
 /* ---------------- customers ---------------- */
@@ -587,72 +540,32 @@ export const CUSTOMER_PALETTES = [
   { body: 0xffc7e3, belly: 0xffe3f2, acc: 'flower' },
 ];
 
-export function createCustomer(palette) {
+export function createCustomer(defOrPalette = {}) {
   const g = new THREE.Group();
-  const bodyMat = M(palette.body, 0.8);
-  const bellyMat = M(palette.belly, 0.8);
+  const modelRoot = new THREE.Group();
+  g.add(modelRoot);
 
-  const body = mesh(new THREE.SphereGeometry(0.42, 20, 16), bodyMat, 0, 0.55, 0);
-  body.scale.set(1, 1.05, 0.95);
-  g.add(body);
-  const belly = mesh(new THREE.SphereGeometry(0.3, 16, 12), bellyMat, 0, 0.42, 0.18);
-  belly.scale.set(1, 0.9, 0.7);
-  g.add(belly);
+  const modelPath = defOrPalette.model || 'models/characters/cozy-villager-gardener.glb';
+  const isKid = defOrPalette.id === 'kid';
+  const targetHeight = defOrPalette.height ?? (isKid ? 1.48 : 1.88);
 
-  const head = new THREE.Group();
-  head.position.set(0, 1.05, 0.02);
-  head.add(mesh(new THREE.SphereGeometry(0.33, 20, 16), bodyMat, 0, 0, 0));
-  [-0.12, 0.12].forEach(x => {
-    head.add(mesh(new THREE.SphereGeometry(0.04, 8, 8), M(0x2b2b2b, 0.4), x, 0.03, 0.29));
-  });
-  [-0.2, 0.2].forEach(x => {
-    const b = mesh(new THREE.SphereGeometry(0.055, 8, 8), M(0xff9d9d, 0.8), x, -0.07, 0.26);
-    b.scale.set(1, 0.6, 0.4);
-    head.add(b);
-  });
-  const mouth = mesh(new THREE.TorusGeometry(0.08, 0.018, 8, 16, Math.PI), M(0x8a4a3a, 0.6), 0, -0.08, 0.29);
-  mouth.rotation.z = Math.PI;
-  head.add(mouth);
-
-  // accessory
-  if (palette.acc === 'bow') {
-    const bow = new THREE.Group();
-    const bm = M(0xff5a76, 0.7);
-    const w1 = mesh(new THREE.ConeGeometry(0.09, 0.18, 8), bm, -0.1, 0, 0);
-    w1.rotation.z = Math.PI / 2;
-    const w2 = mesh(new THREE.ConeGeometry(0.09, 0.18, 8), bm, 0.1, 0, 0);
-    w2.rotation.z = -Math.PI / 2;
-    bow.add(w1, w2, mesh(new THREE.SphereGeometry(0.05, 8, 8), bm, 0, 0, 0));
-    bow.position.set(0.16, 0.3, 0);
-    head.add(bow);
-  } else if (palette.acc === 'cap') {
-    const cap = new THREE.Group();
-    cap.add(mesh(new THREE.SphereGeometry(0.34, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), M(0x2ec4b6, 0.7), 0, 0.02, 0));
-    cap.add(mesh(new THREE.BoxGeometry(0.3, 0.03, 0.2), M(0x2ec4b6, 0.7), 0, 0.05, 0.36));
-    head.add(cap);
-  } else if (palette.acc === 'flower') {
-    const fl = new THREE.Group();
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      fl.add(mesh(new THREE.SphereGeometry(0.05, 8, 8), M(0xff8fab, 0.7), Math.cos(a) * 0.07, Math.sin(a) * 0.07, 0));
-    }
-    fl.add(mesh(new THREE.SphereGeometry(0.045, 8, 8), M(0xffd93d, 0.7), 0, 0, 0.02));
-    fl.position.set(-0.18, 0.28, 0.12);
-    head.add(fl);
+  if (typeof window !== 'undefined') {
+    loadModel(modelPath, { targetHeight })
+      .then((villager) => {
+        modelRoot.add(villager);
+      })
+      .catch((err) => {
+        console.warn('Failed to load villager GLB:', modelPath, err);
+      });
   }
-  g.add(head);
 
-  // little arms
-  [-1, 1].forEach(side => {
-    const arm = mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.3, 8), bodyMat, 0.4 * side, 0.6, 0.1);
-    arm.rotation.z = 0.5 * side;
-    g.add(arm);
-  });
-
-  // order bubble sprite
-  const bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubbleTexture('❓'), transparent: true, depthWrite: false }));
-  bubble.scale.set(0.95, 0.95, 1);
-  bubble.position.set(0, 2.0, 0);
+  // Cute emoji mood bubble above the guest
+  const initialEmoji = defOrPalette.emoji || '✨';
+  const bubble = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: bubbleTexture(initialEmoji), transparent: true, depthWrite: false })
+  );
+  bubble.scale.set(0.64, 0.64, 1);
+  bubble.position.set(0.62, targetHeight + 0.14, 0);
   g.add(bubble);
 
   const setBubble = (emoji, mood = 'happy') => {
@@ -662,7 +575,14 @@ export function createCustomer(palette) {
     if (old) old.dispose();
   };
 
-  return { group: g, bubble, setBubble, paletteCss: '#' + palette.body.toString(16).padStart(6, '0') };
+  const bodyHex = defOrPalette.body ?? defOrPalette.palette?.skin ?? 0xffb3a7;
+  return {
+    group: g,
+    modelRoot,
+    bubble,
+    setBubble,
+    paletteCss: '#' + bodyHex.toString(16).padStart(6, '0'),
+  };
 }
 
 /* ---------------- food ---------------- */
@@ -681,7 +601,9 @@ export function createFood(id) {
 // that have no bespoke model. Each component can be animated independently.
 export function createDish(recipeId, ingredients = [], methods = []) {
   const g = new THREE.Group();
-  g.add(plateMesh());
+  const basePlate = plateMesh();
+  g.add(basePlate);
+  g.userData.basePlate = basePlate;
   const pieces = [];
   const liquid = ingredients.includes('broth');
   if (liquid) {
@@ -710,6 +632,64 @@ export function createDish(recipeId, ingredients = [], methods = []) {
   }));
   g.userData.hot = methods.includes('cook') || methods.includes('boil');
   return g;
+}
+
+/**
+ * Swap a known recipe's procedural morsels for its bespoke GLB dish model once loaded.
+ * Custom creations return false and keep their procedural ingredient plate.
+ */
+export function upgradeDishWithModel(dishGroup, recipeId, ingredients = []) {
+  if (typeof window === 'undefined') return false;
+  const spec = getDishModelSpec(recipeId, ingredients);
+  if (!spec) return false;
+  loadModel(spec.path, { targetSpan: spec.span })
+    .then((model) => {
+      if (dishGroup.userData.disposed) return;
+      for (const part of dishGroup.userData.revealPieces || []) {
+        part.object.visible = false;
+      }
+      dishGroup.userData.revealPieces = [];
+      if (dishGroup.userData.basePlate) {
+        dishGroup.userData.basePlate.visible = Boolean(spec.needsPlate);
+      }
+      const baseY = spec.needsPlate ? 0.045 : 0;
+      model.position.y = baseY;
+      dishGroup.add(model);
+      dishGroup.userData.heroModel = {
+        object: model,
+        y: baseY,
+        scale: model.scale.clone(),
+        age: 0,
+      };
+
+      // Ingredient slots: each unique solid the player used keeps a small
+      // morsel seat around the hero model, so recipe variants still show
+      // what actually went into the dish.
+      const solids = [...new Set(ingredients.filter((id) => id !== 'broth'))];
+      const ringR = spec.needsPlate ? 0.3 : spec.span * 0.62 + 0.02;
+      dishGroup.userData.revealPieces = solids.map((id, i) => {
+        const angle = i * 2.399 + 0.7;
+        const morsel = createFoodMorsel(id, 0.14);
+        morsel.position.set(
+          Math.cos(angle) * ringR,
+          baseY + 0.04 + (i % 2) * 0.025,
+          Math.sin(angle) * ringR
+        );
+        morsel.rotation.y = angle;
+        morsel.visible = false;
+        dishGroup.add(morsel);
+        return {
+          object: morsel,
+          y: morsel.position.y,
+          scale: morsel.scale.clone(),
+          rotation: morsel.rotation.z,
+        };
+      });
+    })
+    .catch((err) => {
+      console.warn('Failed to load dish GLB:', spec.path, err);
+    });
+  return true;
 }
 
 /* ---------------- particles ---------------- */
