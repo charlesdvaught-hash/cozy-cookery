@@ -134,6 +134,16 @@ export function getDishModelSpec(recipeId, ingredients = []) {
       return { path: 'models/dishes/taco.glb', span: 0.52, needsPlate: true };
     case 'buttery_croissant':
       return { path: 'models/dishes/croissant-plate.glb', span: 0.62 };
+    case 'sweet_rolls':
+      return { path: 'models/dishes/cinnamon-roll-plate.glb', span: 0.62 };
+    case 'garlic_mushrooms':
+      return { path: 'models/dishes/mushroom-food.glb', span: 0.58 };
+    case 'cheese_wheel':
+      return { path: 'models/dishes/cheese-wheel.glb', span: 0.58 };
+    case 'hot_dog':
+      return { path: 'models/dishes/hot-dog.glb', span: 0.55, needsPlate: true };
+    case 'pancake_stack':
+      return { path: 'models/dishes/pancake-stack.glb', span: 0.62 };
     default:
       return null;
   }

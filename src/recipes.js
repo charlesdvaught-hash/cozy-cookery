@@ -90,7 +90,25 @@ export const RECIPES = [
     method: 'cook',
     hint: 'Bread + Butter + Egg (Stirred, then cooked in skillet)',
     match: (ings, methods) =>
-      ings.includes('bread') && ings.includes('butter') && ings.includes('egg') && methods.includes('stir') && methods.includes('cook'),
+      ings.includes('bread') && ings.includes('butter') && ings.includes('egg') &&
+      ings.every((i) => ['bread', 'butter', 'egg'].includes(i)) &&
+      methods.includes('stir') && methods.includes('cook'),
+  },
+  {
+    id: 'sweet_rolls',
+    name: 'Warm Sweet Rolls',
+    emoji: '🥧',
+    color: 0xd98a4f,
+    method: 'cook',
+    hint: 'Bread + Butter (Stirred, then cooked in skillet)',
+    dynamicName: (ings) => {
+      if (ings.includes('egg')) return 'Custard Sweet Rolls';
+      if (ings.includes('cheese')) return 'Cheese Sweet Rolls';
+      if (ings.includes('herb')) return 'Herbed Sweet Rolls';
+      return 'Warm Sweet Rolls';
+    },
+    match: (ings, methods) =>
+      ings.includes('bread') && ings.includes('butter') && methods.includes('stir') && methods.includes('cook'),
   },
   {
     id: 'egg_toast',
@@ -174,6 +192,65 @@ export const RECIPES = [
       const veggies = ings.filter(i => INGREDIENTS[i]?.tags.includes('veggie') || i === 'herb');
       return veggies.length >= 3 && methods.includes('stir') && !methods.includes('cook') && !methods.includes('boil');
     },
+  },
+  {
+    id: 'garlic_mushrooms',
+    name: 'Garlic Butter Mushrooms',
+    emoji: '🍄',
+    color: 0x9c7a52,
+    method: 'cook',
+    hint: 'Mushroom + Butter (Cooked in skillet)',
+    dynamicName: (ings) => {
+      if (ings.includes('cheese')) return 'Cheesy Mushroom Bake';
+      if (ings.includes('egg')) return 'Hearty Mushroom Skillet';
+      if (ings.includes('herb')) return 'Herbed Mushrooms';
+      return 'Garlic Butter Mushrooms';
+    },
+    match: (ings, methods) =>
+      ings.includes('mushroom') && ings.includes('butter') && methods.includes('cook'),
+  },
+  {
+    id: 'cheese_wheel',
+    name: 'Melty Cheese Wheel',
+    emoji: '🫕',
+    color: 0xffb63d,
+    method: 'cook',
+    hint: 'Cheese + Butter (Cooked in skillet)',
+    dynamicName: (ings) =>
+      ings.includes('herb') ? 'Herb-Melted Cheese Wheel' : 'Melty Cheese Wheel',
+    match: (ings, methods) =>
+      ings.includes('cheese') && ings.includes('butter') && methods.includes('cook'),
+  },
+  {
+    id: 'hot_dog',
+    name: 'Cozy Hot Dog',
+    emoji: '🌭',
+    color: 0xd96b43,
+    method: 'cook',
+    hint: 'Bread + Beef, Chicken, or Tofu (Cooked in skillet)',
+    dynamicName: (ings) => {
+      if (ings.includes('tofu')) return 'Garden Veggie Dog';
+      if (ings.includes('chicken')) return 'Chicken Dog';
+      if (ings.includes('cheese')) return 'Cheesy Hot Dog';
+      return 'Cozy Hot Dog';
+    },
+    match: (ings, methods) =>
+      ings.includes('bread') && ings.some((i) => ['beef', 'chicken', 'tofu'].includes(i)) && methods.includes('cook'),
+  },
+  {
+    id: 'pancake_stack',
+    name: 'Fluffy Pancake Stack',
+    emoji: '🥞',
+    color: 0xf4c04a,
+    method: 'cook',
+    hint: 'Egg + Butter (Stirred, then cooked in skillet)',
+    dynamicName: (ings) => {
+      if (ings.includes('potato')) return 'Potato Pancakes';
+      if (ings.includes('mushroom')) return 'Mushroom Pancakes';
+      return 'Fluffy Pancake Stack';
+    },
+    match: (ings, methods) =>
+      ings.includes('egg') && ings.includes('butter') && methods.includes('stir') && methods.includes('cook'),
   },
 ];
 
@@ -487,5 +564,62 @@ export const FRIENDS = [
       "Harvest-festival worthy — I'm beaming ear to ear!",
     ],
     gifts: ['onion', 'tomato', 'mushroom'],
+  },
+  {
+    id: 'police_officer',
+    name: 'Officer Brigid',
+    role: 'Police Officer',
+    emoji: '🚓',
+    model: 'models/characters/cozy-villager-police-officer.glb',
+    height: 1.88,
+    palette: { shirt: 0x3f5a7a, hair: 0x4a3226, skin: 0xe8bda0 },
+    greeting: "Morning patrol report: the whole neighborhood smells delicious!",
+    wants: [
+      { text: "Between patrols, a hearty plate with beef or chicken keeps me going!", check: (ings) => ings.includes('beef') || ings.includes('chicken') },
+      { text: "A warm boiled bowl is the coziest lunch on duty — broth makes it perfect!", check: (_ings, methods) => methods.includes('boil') },
+    ],
+    quotes: [
+      "Case closed — this is officially the best lunch on the beat!",
+      "I'd write this meal a commendation if I could!",
+    ],
+    gifts: ['broth', 'onion', 'beef'],
+  },
+  {
+    id: 'teen',
+    name: 'Riley',
+    role: 'Teen',
+    emoji: '🎧',
+    model: 'models/characters/cozy-villager-teen.glb',
+    height: 1.72,
+    palette: { shirt: 0x8a6bc8, hair: 0x2e2a33, skin: 0xf0c9aa },
+    greeting: "I just found the perfect playlist for a baking day!",
+    wants: [
+      { text: "Something super cheesy would be SO good right now!", check: (ings) => ings.includes('cheese') },
+      { text: "Anything toasted and golden is totally my vibe!", check: (ings) => ings.includes('bread') },
+    ],
+    quotes: [
+      "Okay, this is going STRAIGHT on my favorites list!",
+      "Ten out of ten — your cafe is officially iconic!",
+    ],
+    gifts: ['bread', 'cheese', 'tomato'],
+  },
+  {
+    id: 'toddler',
+    name: 'Wren',
+    role: 'Toddler',
+    emoji: '🧸',
+    model: 'models/characters/cozy-villager-toddler.glb',
+    height: 1.05,
+    palette: { shirt: 0xf0a35e, hair: 0x6b4a2f, skin: 0xf7d8bd },
+    greeting: "I brought my teddy! He says your kitchen smells yummy!",
+    wants: [
+      { text: "Eggs make the fluffiest, jiggliest foods! Can I have one?", check: (ings) => ings.includes('egg') },
+      { text: "Me and Teddy will share ANYTHING you make!", check: () => true },
+    ],
+    quotes: [
+      "Yummy yummy in my tummy! Teddy wants more!",
+      "This is the bestest food EVER!",
+    ],
+    gifts: ['egg', 'bread', 'butter'],
   },
 ];

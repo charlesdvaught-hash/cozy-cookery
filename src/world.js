@@ -547,7 +547,7 @@ export function createCustomer(defOrPalette = {}) {
 
   const modelPath = defOrPalette.model || 'models/characters/cozy-villager-gardener.glb';
   const isKid = defOrPalette.id === 'kid';
-  const targetHeight = isKid ? 1.48 : 1.88;
+  const targetHeight = defOrPalette.height ?? (isKid ? 1.48 : 1.88);
 
   if (typeof window !== 'undefined') {
     loadModel(modelPath, { targetHeight })

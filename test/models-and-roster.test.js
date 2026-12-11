@@ -35,6 +35,28 @@ test('new recipes match cleanly without colliding with existing recipes', () => 
   assert.equal(evaluateDish(['bread', 'cheese', 'butter'], ['cook']).discoveredId, 'grilled_cheese');
 });
 
+test('dish GLB families cover ingredient variants via dynamicName', () => {
+  const sweet = evaluateDish(['bread', 'butter'], ['stir', 'cook']);
+  assert.equal(sweet.discoveredId, 'sweet_rolls');
+  assert.equal(sweet.name, 'Warm Sweet Rolls');
+  assert.equal(evaluateDish(['bread', 'butter', 'cheese'], ['stir', 'cook']).name, 'Cheese Sweet Rolls');
+  assert.equal(evaluateDish(['bread', 'butter', 'herb'], ['stir', 'cook']).name, 'Herbed Sweet Rolls');
+  assert.equal(evaluateDish(['bread', 'butter', 'egg', 'cheese'], ['stir', 'cook']).name, 'Custard Sweet Rolls');
+
+  const pancakes = evaluateDish(['egg', 'butter'], ['stir', 'cook']);
+  assert.equal(pancakes.discoveredId, 'pancake_stack');
+  assert.equal(evaluateDish(['egg', 'butter', 'potato'], ['stir', 'cook']).name, 'Potato Pancakes');
+
+  assert.equal(evaluateDish(['mushroom', 'butter'], ['cook']).discoveredId, 'garlic_mushrooms');
+  assert.equal(evaluateDish(['mushroom', 'butter', 'cheese'], ['cook']).name, 'Cheesy Mushroom Bake');
+  assert.equal(evaluateDish(['cheese', 'butter'], ['cook']).discoveredId, 'cheese_wheel');
+  assert.equal(evaluateDish(['cheese', 'butter', 'herb'], ['cook']).name, 'Herb-Melted Cheese Wheel');
+
+  assert.equal(evaluateDish(['bread', 'beef'], ['cook']).discoveredId, 'hot_dog');
+  assert.equal(evaluateDish(['bread', 'tofu'], ['cook']).name, 'Garden Veggie Dog');
+  assert.equal(evaluateDish(['bread', 'beef', 'onion'], ['cook']).discoveredId, 'street_taco');
+});
+
 test('townsfolk dialogue stays lighthearted and upbeat', () => {
   const forbidden = /\b(tired|exhausted|long day|worn out|weary)\b/i;
   for (const friend of FRIENDS) {
